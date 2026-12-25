@@ -1129,12 +1129,12 @@ stats(){
   const rt=s=>s.rating==null?'–':s.rating.toFixed(2);
   const board=(title,key,n,label)=>`<h2>${title}</h2><div class="card scroll">${grid(all.filter(s=>s[key]>0).sort((a,b)=>b[key]-a[key]||a.apps-b.apps||a.name.localeCompare(b.name)).slice(0,n),[[label,s=>`<b>${s[key]}</b>`]],'Nothing recorded yet.')}</div>`;
   const gks=all.filter(s=>s.gk&&s.apps).sort((a,b)=>b.saves-a.saves||(b.rating??0)-(a.rating??0));
-  const rest=all.filter(s=>s.apps).sort((a,b)=>(b.rating??-1)-(a.rating??-1));
+  const rest=all.filter(s=>s.rating!=null).sort((a,b)=>b.rating-a.rating||b.rn-a.rn||(b.goals+b.assists)-(a.goals+a.assists)||a.name.localeCompare(b.name)).slice(0,15);
   return `<h2>Stats dashboard</h2><select id="fc" style="width:100%" aria-label="Club filter"><option value="all">All clubs</option>${opts(S.club)}</select>
   ${S.club!=='all'&&D.clubs[S.club]?`<div class="card row" style="margin-top:8px">${logoEl(S.club,32)}<b>${esc(cname(S.club))}</b></div>`:''}
   ${board('⚽ Top 10 goal scorers','goals',10,'Goals')}${board('🅰️ Top 5 assisters','assists',5,'Assists')}${board('🟥 Red cards','red',5,'Red')}${board('🟨 Yellow cards','yellow',5,'Yellow')}
   <h2>🧤 Goalkeeper saves</h2><div class="card scroll">${grid(gks,[['M',s=>s.apps],['Saves',s=>`<b>${s.saves}</b>`],['CS',s=>s.cs],['Rtg',rt]],'No keeper stats yet.')}</div>
-  <h2>⭐ All player ratings</h2><div class="card scroll">${grid(rest,[['M',s=>s.apps],['G',s=>s.goals],['A',s=>s.assists],['Rtg',rt]],'No ratings yet.')}</div>
+  <h2>⭐ Top 15 player ratings</h2><div class="card scroll">${grid(rest,[['M',s=>s.apps],['G',s=>s.goals],['A',s=>s.assists],['Rtg',rt]],'No ratings yet.')}</div>
   <div class="mut">M = matches, CS = clean sheets. Each club's players and photos are tracked separately.</div><p><button data-a="csv">Download all stats (CSV)</button></p>`;
 },
 clubs(){
