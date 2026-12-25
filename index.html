@@ -417,9 +417,12 @@ function buildSchedulePlan(clubIds,existing,legs){
 
 function summary(m){
   const side=s=>{
-    const ps=D.clubs[m[s]]?.players||[],get=k=>ps.filter(p=>m.lines?.[s]?.[p.id]?.[k]>0).map(p=>{const n=m.lines[s][p.id][k];return esc(p.name)+(n>1?' ×'+n:'')});
-    const row=(i,a)=>a.length?`<div>${i} ${a.join(', ')}</div>`:'';
-    return row('⚽',get('g'))+row('🟥',get('rc'));
+    const ps=D.clubs[m[s]]?.players||[];
+    const lines=(k,icon)=>ps.flatMap(p=>{
+      const n=m.lines?.[s]?.[p.id]?.[k]||0;
+      return Array.from({length:n},()=>`<div>${icon} ${esc(p.name)}</div>`);
+    }).join('');
+    return lines('g','⚽')+lines('rc','🟥');
   };
   const h=side('home'),a=side('away');
   return (h||a)?`<div class="cols sum"><div>${h}</div><div>${a}</div></div>`:'';
