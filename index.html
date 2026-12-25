@@ -104,6 +104,15 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .crop-zoom input{flex:1;padding:0;border:0;background:none;accent-color:var(--acc)}
 .crop-modes{display:flex;gap:6px;margin:6px 0}
 .crop-modes button[aria-pressed=true]{background:var(--blue);border-color:var(--blue)}
+.ocr-box{border:1px solid var(--line);border-radius:12px;padding:10px;background:#0e1530;margin-top:10px}
+.ocr-box:first-child{margin-top:0}
+.ocr-thumb{max-width:100%;max-height:110px;border-radius:8px;border:1px solid var(--line);display:block;margin-top:8px;object-fit:contain;background:#070b1a}
+.ocr-row{display:grid;grid-template-columns:auto minmax(0,1fr) 68px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid #252f5766}
+.ocr-row:last-child{border-bottom:0;padding-bottom:0}
+.ocr-row select,.ocr-row input{padding:6px;font-size:13px;min-width:0;width:100%}
+.ocr-row input{text-align:center}
+.ocr-hint{grid-column:2/4;font-size:11px;color:var(--mut);margin-top:-2px;overflow-wrap:anywhere}
+.ocr-prog{font-size:13px;color:var(--acc);margin-top:6px;font-weight:600}
 .pl{display:grid;grid-template-columns:1fr 54px 54px 62px;gap:6px;align-items:center;margin-bottom:6px}
 .pl input{width:100%;padding:8px 4px;text-align:center}
 .pl span{overflow-wrap:anywhere}
@@ -649,6 +658,323 @@ function buildSchedulePlan(clubIds,existing,legs){
   return {legs,mode,matches:clean,newRounds,byeClub,warnings,info};
 }
 
+const OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+const OCR_STOP=new Set(['gk','cb','lb','rb','dmf','cmf','amf','lwf','rwf','lmf','rmf','ss','cf','st','sub','pos','ovr','pts','avg','rating','ratings','match','player','players','home','away','score','saves','save','goals','goal','assists','assist','card','cards','team','squad','vs','ft','ht','total','best','motm','stats','stat','time','min','name','no','num','overall','substitute','starting','xi']);
+const fold=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+function lev(a,b){
+  if(a===b)return 0;const m=a.length,n=b.length;if(!m)return n;if(!n)return m;
+  const dp=Array.from({length:m+1},()=>new Uint16Array(n+1));
+  for(let i=0;i<=m;i++)dp[i][0]=i;for(let j=0;j<=n;j++)dp[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){
+    const cost=a[i-1]===b[j-1]?0:1;
+    let v=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+cost);
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])v=Math.min(v,dp[i-2][j-2]+1);
+    dp[i][j]=v;
+  }
+  return dp[m][n];
+}
+function strSim(a,b){if(!a||!b)return 0;return 1-lev(a,b)/Math.max(a.length,b.length)}
+function nameScore(ocrFrag,playerName){
+  const fO=fold(ocrFrag),fP=fold(playerName);
+  if(!fO||!fP||fO.length<2)return 0;
+  const tO=fO.split(' ').filter(t=>t&&!OCR_STOP.has(t));
+  const tP=fP.split(' ').filter(Boolean);
+  if(!tO.length||!tP.length)return 0;
+  const cleanO=tO.join(' '),cmpO=tO.join(''),cmpP=tP.join('');
+  if(cleanO===fP)return 1;
+  if(cmpO===cmpP)return 0.98;
+  const lastP=tP[tP.length-1],lastO=tO[tO.length-1];
+  let best=Math.max(strSim(cleanO,fP),strSim(cmpO,cmpP));
+  /* Match surname with optional initial (e.g. "C. Ronaldo" -> "Cristiano Ronaldo", "K. Mbappe" -> "Mbappé") */
+  const hasInit=tO.length>=2&&tP.length>=2&&tO[0][0]===tP[0][0];
+  if(lastP.length>=3){
+    if(tO.includes(lastP)){best=Math.max(best,hasInit?0.96:0.89)}
+    else{
+      const tailCandidates=[...tO];
+      if(tO.length>=2)tailCandidates.push(tO.slice(1).join(''),tO.slice(-2).join(''));
+      for(const tok of tailCandidates){
+        if(tok.length<3)continue;
+        const sim=strSim(tok,lastP),s=sim+(hasInit&&(tok===lastO||tok===tO.slice(1).join(''))?0.08:0);
+        if(s>best&&sim>=0.66)best=Math.min(0.95,s);
+      }
+    }
+    if(lastP.length>=4&&cmpO.includes(lastP))best=Math.max(best,hasInit?0.93:0.84);
+  }
+  /* Also compare full squad name tokens collapsed against sliding OCR slice */
+  if(tP.length>=2&&cmpP.length>=5){
+    const s2=strSim(cmpO,cmpP);
+    if(s2>best)best=s2;
+    if(cmpO.includes(cmpP))best=Math.max(best,0.92);
+  }
+  return Math.min(1,best);
+}
+function parseRatingToken(raw){
+  const s=String(raw||'').trim().replace(/^[\[\(\{\|"'`]+|[\]\)\}\|"'`,:;]+$/g,'');
+  if(!s)return null;
+  const fix=s.replace(/([.,])[oO]$/,'$10').replace(/,/g,'.');
+  if(/^(?:10(?:\.0)?|[3-9]\.\d)$/.test(fix)){
+    const v=parseFloat(fix);
+    if(v>=3&&v<=10)return {val:Math.round(v*10)/10,highConf:true};
+  }
+  return null;
+}
+function mergeOcrWords(rawWords,medH){
+  const sorted=[...rawWords].sort((a,b)=>(Math.abs(a.cy-b.cy)<=medH*0.5?a.x0-b.x0:a.cy-b.cy));
+  const out=[];
+  for(let i=0;i<sorted.length;i++){
+    const a=sorted[i],b=sorted[i+1];
+    if(b&&Math.abs(a.cy-b.cy)<=medH*0.6&&b.x0-a.x1<=medH*0.6&&b.x0>=a.x0-4){
+      const ta=a.text.trim(),tb=b.text.trim();
+      const merged=(/^(?:[3-9]|10)$/.test(ta)&&/^[.,][0-9oO]$/.test(tb))||(/^(?:[3-9]|10)[.,]$/.test(ta)&&/^[0-9oO]$/.test(tb));
+      if(merged){
+        out.push({text:ta+tb,x0:a.x0,y0:Math.min(a.y0,b.y0),x1:b.x1,y1:Math.max(a.y1,b.y1),w:b.x1-a.x0,h:Math.max(a.h,b.h),cx:(a.x0+b.x1)/2,cy:(a.cy+b.cy)/2});
+        i++;continue;
+      }
+    }
+    out.push(a);
+  }
+  return out;
+}
+function extractRatingRows(ocrData,squad,imgW=1600){
+  const live=(squad||[]).filter(p=>!p.gone);
+  const src=(ocrData?.words&&ocrData.words.length)?ocrData.words:(ocrData?.lines||[]).flatMap(l=>l.words||[]);
+  const rawWords=src.map(w=>{
+    const text=String(w.text||'').trim(),bb=w.bbox||{x0:0,y0:0,x1:0,y1:0};
+    return {text,x0:bb.x0,y0:bb.y0,x1:bb.x1,y1:bb.y1,w:Math.max(1,bb.x1-bb.x0),h:Math.max(1,bb.y1-bb.y0),cx:(bb.x0+bb.x1)/2,cy:(bb.y0+bb.y1)/2};
+  }).filter(w=>w.text);
+  if(!rawWords.length)return {rows:[],rawCount:0,matchedCount:0};
+  const hs=rawWords.map(w=>w.h).sort((a,b)=>a-b);
+  const medH=Math.max(10,hs[Math.floor(hs.length/2)]||20);
+  const words=mergeOcrWords(rawWords,medH);
+  const ratings=[],texts=[];
+  for(const w of words){
+    const rt=parseRatingToken(w.text);
+    if(rt){ratings.push({...w,...rt});continue}
+    const ft=fold(w.text);
+    if(!ft||/^\d+$/.test(ft)||OCR_STOP.has(ft))continue;
+    if(ft.length>=1&&/[a-z]/.test(ft))texts.push(w);
+  }
+  const makeSegs=list=>{
+    if(!list.length)return [];
+    const s=[...list].sort((a,b)=>a.x0-b.x0),segs=[[s[0]]];
+    const gapLim=Math.max(medH*3.2,52);
+    for(let i=1;i<s.length;i++){
+      const prev=segs[segs.length-1],last=prev[prev.length-1];
+      if(s[i].x0-last.x1>gapLim)segs.push([s[i]]);else prev.push(s[i]);
+    }
+    return segs.map(g=>({
+      words:g,
+      text:g.map(x=>x.text).join(' '),
+      x0:Math.min(...g.map(x=>x.x0)),
+      x1:Math.max(...g.map(x=>x.x1)),
+      cx:(Math.min(...g.map(x=>x.x0))+Math.max(...g.map(x=>x.x1)))/2,
+      cy:g.reduce((a,x)=>a+x.cy,0)/g.length
+    }));
+  };
+  const candidates=[],bestRawForRt=new Array(ratings.length).fill('');
+  const scoreSeg=(ri,seg,distPen=0)=>{
+    const rt=ratings[ri],cleanTxt=seg.text.trim();
+    if(!bestRawForRt[ri]&&cleanTxt)bestRawForRt[ri]=cleanTxt;
+    const chunks=[cleanTxt];
+    for(let n=Math.min(3,seg.words.length);n>=1;n--){
+      for(let i=0;i+n<=seg.words.length;i++){
+        const sub=seg.words.slice(i,i+n).map(x=>x.text).join(' ');
+        if(sub!==cleanTxt)chunks.push(sub);
+      }
+    }
+    for(const p of live){
+      let best=0,bestChunk=cleanTxt;
+      for(const ch of chunks){
+        const sc=nameScore(ch,p.name);
+        if(sc>best){best=sc;bestChunk=ch}
+      }
+      if(best>=0.62)candidates.push({ri,pid:p.id,score:best,dist:distPen+Math.abs(seg.cx-rt.cx)+Math.abs(seg.cy-rt.cy),rawName:bestChunk,highConf:rt.highConf});
+    }
+  };
+  /* Pass A: Horizontal row pairing (standard list layout: Name ... 7.5) */
+  ratings.forEach((rt,ri)=>{
+    const rowWords=texts.filter(w=>Math.abs(w.cy-rt.cy)<=Math.max(rt.h,medH)*1.15);
+    const segs=makeSegs(rowWords);
+    if(!segs.length)return;
+    segs.sort((a,b)=>{
+      const da=Math.max(0,a.x0>rt.x1?a.x0-rt.x1:rt.x0-a.x1)+(a.x1<=rt.x0?0:40);
+      const db=Math.max(0,b.x0>rt.x1?b.x0-rt.x1:rt.x0-b.x1)+(b.x1<=rt.x0?0:40);
+      return da-db;
+    });
+    const nearest=segs[0];
+    const gap=Math.max(0,nearest.x0>rt.x1?nearest.x0-rt.x1:rt.x0-nearest.x1);
+    if(gap<=Math.max(imgW*0.75,450))scoreSeg(ri,nearest,0);
+  });
+  /* Pass B: Vertical card pairing (formation pitch layout: rating badge above/below name) */
+  ratings.forEach((rt,ri)=>{
+    const vWords=texts.filter(w=>Math.abs(w.cx-rt.cx)<=Math.max(rt.w*3.4,imgW*0.12)&&Math.abs(w.cy-rt.cy)<=Math.max(rt.h,medH)*4.8&&Math.abs(w.cy-rt.cy)>Math.max(rt.h,medH)*0.6);
+    if(!vWords.length)return;
+    const above=vWords.filter(w=>w.cy<rt.cy),below=vWords.filter(w=>w.cy>rt.cy);
+    for(const grp of [below,above]){
+      if(!grp.length)continue;
+      const segs=makeSegs(grp);
+      if(segs.length)scoreSeg(ri,segs[0],120);
+    }
+  });
+  /* Greedy 1-to-1 assignment (highest score, then nearest distance) */
+  candidates.sort((a,b)=>(b.score-a.score)||(b.highConf-a.highConf)||(a.dist-b.dist));
+  const usedR=new Set(),usedP=new Set(),assigned=new Map();
+  for(const c of candidates){
+    if(usedR.has(c.ri)||usedP.has(c.pid))continue;
+    usedR.add(c.ri);usedP.add(c.pid);
+    assigned.set(c.ri,c);
+  }
+  const rows=ratings.map((rt,ri)=>{
+    const hit=assigned.get(ri);
+    return {
+      key:ri+'-'+rt.val,
+      checked:!!hit,
+      pid:hit?hit.pid:'',
+      rating:rt.val.toFixed(1).replace(/\.0$/,''),
+      rawName:hit?hit.rawName:(bestRawForRt[ri]||''),
+      score:hit?hit.score:0,
+      matched:!!hit,
+      cy:rt.cy
+    };
+  }).sort((a,b)=>a.cy-b.cy);
+  /* Fallback C: If zero decimal ratings found, look for matched player lines with standalone integer 4..10 to the right */
+  if(!rows.length){
+    const intRatings=words.filter(w=>/^(?:10|[4-9])$/.test(w.text.trim())).map(w=>({...w,val:+w.text.trim(),highConf:false}));
+    const usedIntP=new Set();
+    intRatings.sort((a,b)=>a.cy-b.cy).forEach((rt,ri)=>{
+      const leftWords=texts.filter(w=>Math.abs(w.cy-rt.cy)<=medH*1.1&&w.x1<=rt.x0+4);
+      const segs=makeSegs(leftWords);if(!segs.length)return;
+      const seg=segs[segs.length-1];
+      let bestP=null,bestS=0.72;
+      for(const p of live){if(usedIntP.has(p.id))continue;const s=nameScore(seg.text,p.name);if(s>=bestS){bestS=s;bestP=p}}
+      if(bestP){usedIntP.add(bestP.id);rows.push({key:'i'+ri,checked:true,pid:bestP.id,rating:String(rt.val),rawName:seg.text,score:bestS,matched:true,cy:rt.cy})}
+    });
+  }
+  return {rows,rawCount:rows.length,matchedCount:rows.filter(r=>r.matched).length};
+}
+let _tessP=null,_ocrWorkerP=null,_ocrLog=null;
+function loadTesseract(){
+  if(window.Tesseract)return Promise.resolve(window.Tesseract);
+  if(_tessP)return _tessP;
+  _tessP=new Promise((res,rej)=>{
+    const sc=document.createElement('script');
+    sc.src=OCR_CDN;sc.async=true;
+    sc.onload=()=>window.Tesseract?res(window.Tesseract):rej(new Error('OCR library unavailable'));
+    sc.onerror=()=>{_tessP=null;rej(new Error('Could not load OCR scanner. Check your internet connection.'))};
+    document.head.appendChild(sc);
+  });
+  return _tessP;
+}
+async function getOcrWorker(onLog){
+  _ocrLog=onLog;
+  if(!_ocrWorkerP){
+    _ocrWorkerP=(async()=>{
+      const T=await loadTesseract();
+      const w=await T.createWorker('eng',1,{logger:m=>{if(_ocrLog)_ocrLog(m)}});
+      await w.setParameters({tessedit_pageseg_mode:'11'});
+      return w;
+    })().catch(err=>{_ocrWorkerP=null;throw err});
+  }
+  return _ocrWorkerP;
+}
+async function preprocessOcrCanvas(file,mode='auto'){
+  const img=await loadImageFile(file);
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  if(!w||!h)throw new Error('Invalid image');
+  const maxDim=Math.max(w,h);
+  const scale=mode==='white'?Math.min(2.2,Math.max(1.4,1800/maxDim)):maxDim<1400?Math.min(2.2,1600/maxDim):maxDim>2200?2200/maxDim:1;
+  const cw=Math.max(1,Math.round(w*scale)),ch=Math.max(1,Math.round(h*scale));
+  const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+  const ctx=cv.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(img,0,0,cw,ch);
+  const id=ctx.getImageData(0,0,cw,ch),d=id.data,px=cw*ch;
+  if(mode==='white'){
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2];
+      const lum=0.299*r+0.587*g+0.114*b;
+      const chr=Math.max(r,g,b)-Math.min(r,g,b);
+      const v=(lum>165&&chr<75)?0:255;
+      d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;
+    }
+    ctx.putImageData(id,0,0);
+    return cv;
+  }
+  let sum=0;const lums=new Uint8Array(px);
+  for(let i=0,p=0;i<d.length;i+=4,p++){
+    const lum=Math.round(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]);
+    lums[p]=lum;sum+=lum;
+  }
+  const invert=mode==='auto'&&(sum/px)<128;
+  const hist=new Uint32Array(256);
+  for(let p=0;p<px;p++){const v=invert?255-lums[p]:lums[p];lums[p]=v;hist[v]++}
+  let acc=0,lo=0,hi=255;
+  for(let v=0;v<256;v++){acc+=hist[v];if(acc>=px*0.02){lo=v;break}}
+  acc=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=px*0.02){hi=v;break}}
+  const span=Math.max(20,hi-lo);
+  for(let i=0,p=0;i<d.length;i+=4,p++){
+    const v=Math.max(0,Math.min(255,Math.round(((lums[p]-lo)*255)/span)));
+    d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;
+  }
+  ctx.putImageData(id,0,0);
+  return cv;
+}
+function revokeOcrSide(side){
+  const o=draft?.ocr?.[side];
+  if(o?.thumb){try{URL.revokeObjectURL(o.thumb)}catch{}}
+}
+function revokeAllOcr(){revokeOcrSide('home');revokeOcrSide('away')}
+async function analyzeRatingImage(side,file){
+  if(!draft||!file)return;
+  const m=D.matches[draft.id];if(!m)return;
+  const squad=D.clubs[m[side]]?.players||[];
+  const myRun=uid(),thumb=URL.createObjectURL(file);
+  revokeOcrSide(side);
+  draft.ocr=draft.ocr||{home:null,away:null};
+  draft.ocr[side]={run:myRun,busy:true,msg:'Loading OCR engine…',thumb,rows:[],err:'',applied:false};
+  render();
+  const setProg=txt=>{
+    if(draft?.ocr?.[side]?.run!==myRun)return;
+    draft.ocr[side].msg=txt;
+    const el=$('ocr-prog-'+side);if(el)el.textContent=txt;
+  };
+  try{
+    const worker=await getOcrWorker(info=>{
+      if(info?.status==='recognizing text')setProg(`Analyzing screenshot… ${Math.round((info.progress||0)*100)}%`);
+      else if(info?.status)setProg(info.status.charAt(0).toUpperCase()+info.status.slice(1)+'…');
+    });
+    if(draft?.ocr?.[side]?.run!==myRun)return;
+    const runPass=async(mode,label)=>{
+      setProg(label);
+      const cv=await preprocessOcrCanvas(file,mode);
+      const res=await worker.recognize(cv);
+      return extractRatingRows(res.data,squad,cv.width);
+    };
+    let best=await runPass('auto','Scanning ratings (pass 1)…');
+    if(draft?.ocr?.[side]?.run!==myRun)return;
+    if(best.matchedCount<5||best.rawCount<5){
+      const p2=await runPass('white','Refining colored badges (pass 2)…');
+      if(draft?.ocr?.[side]?.run!==myRun)return;
+      if((p2.matchedCount*10+p2.rawCount)>(best.matchedCount*10+best.rawCount))best=p2;
+    }
+    if(best.matchedCount<2){
+      const p3=await runPass('raw','Retrying upright contrast (pass 3)…');
+      if(draft?.ocr?.[side]?.run!==myRun)return;
+      if((p3.matchedCount*10+p3.rawCount)>(best.matchedCount*10+best.rawCount))best=p3;
+    }
+    draft.ocr[side]={
+      run:myRun,busy:false,msg:'',thumb,rows:best.rows,applied:false,
+      rawCount:best.rawCount,matchedCount:best.matchedCount,
+      err:best.rows.length?'':'No ratings detected. Try cropping closer to the player names and rating numbers.'
+    };
+    if(best.matchedCount)note(`Found ${best.matchedCount} matched player rating${best.matchedCount===1?'':'s'} for ${cname(m[side])}`);
+  }catch(err){
+    if(draft?.ocr?.[side]?.run!==myRun)return;
+    draft.ocr[side]={run:myRun,busy:false,msg:'',thumb,rows:[],applied:false,err:err?.message||'Could not analyze that screenshot.'};
+  }
+  render();
+}
+
 function summary(m){
   const side=s=>{
     const ps=D.clubs[m[s]]?.players||[];
@@ -752,9 +1078,39 @@ match(){
     const out=squad(side).filter(p=>!p.gk),shown=out.filter(p=>{const l=line(side,p.id);return l.g||l.a||l.r!=null});
     return shown.map(p=>{const l=line(side,p.id);return `<div class="ent"><span>${esc(p.name)}${l.g?' ⚽'+l.g:''}${l.a?' 🅰️'+l.a:''}</span><div class="stp">${field(side,p,'r','Rating')}${l.g||l.a?'':step(side,p,'r',0,'✕')}</div></div>`}).join('')+pick(side,'r',out.filter(p=>!shown.includes(p)),'Other player');
   };
+  const ocrCard=side=>{
+    const o=draft.ocr?.[side],live=squad(side).filter(p=>!p.gone);
+    const label=side==='home'?'Home':'Away';
+    const pOpts=sel=>`<option value="">Pick player…</option>`+live.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}${p.gk?' (GK)':''}</option>`).join('');
+    const checkedCount=o?.rows?.filter(r=>r.checked&&r.pid&&r.rating!==''&&num(r.rating)!=null).length||0;
+    return `<div class="ocr-box">
+      <div class="row">
+        ${logoEl(m[side],22)}
+        <div class="grow" style="min-width:110px"><b>${esc(cname(m[side]))}</b><div class="mut">${label} ratings screenshot</div></div>
+        <label class="file-btn">${o?.busy?'Scanning…':o?.thumb?'Rescan':'Upload screenshot'}<input type="file" accept="image/*" data-ocr="${side}"${o?.busy?' disabled':''}></label>
+        ${o?`<button type="button" class="del sm" data-a="ocrclear" data-v="${side}">Clear</button>`:''}
+      </div>
+      ${o?.thumb?`<img class="ocr-thumb" src="${esc(o.thumb)}" alt="${label} ratings screenshot preview">`:''}
+      ${o?.busy?`<div class="ocr-prog" id="ocr-prog-${side}">${esc(o.msg||'Analyzing screenshot…')}</div>`:''}
+      ${o?.err?`<div class="warn">${esc(o.err)}</div>`:''}
+      ${o?.applied?`<div class="okbox">✓ Applied ${o.appliedCount||0} rating${o.appliedCount===1?'':'s'} for ${esc(cname(m[side]))}. Review below and tap <b>Save result</b>.</div>`:''}
+      ${!o?.busy&&o?.rows?.length?`<div style="margin-top:8px">
+        <div class="mut" style="margin-bottom:4px">${o.matchedCount||0} matched · ${o.rows.length-(o.matchedCount||0)} unmatched — check or edit before applying:</div>
+        ${o.rows.map((r,i)=>`<div class="ocr-row">
+          <input type="checkbox" data-ocr-chk="${side}" data-i="${i}" aria-label="Apply row ${i+1}"${r.checked?' checked':''}>
+          <select data-ocr-pid="${side}" data-i="${i}" aria-label="Player for row ${i+1}">${pOpts(r.pid)}</select>
+          <input type="number" min="0" max="10" step="0.1" inputmode="decimal" data-ocr-val="${side}" data-i="${i}" aria-label="Rating for row ${i+1}" value="${esc(r.rating)}">
+          <div class="ocr-hint">${r.matched?`Detected: “${esc(r.rawName)}”`:`Unmatched badge${r.rawName?` near “${esc(r.rawName)}”`:''} — pick player`}</div>
+        </div>`).join('')}
+        <div class="row" style="margin-top:8px"><button type="button" class="pri grow sm" id="ocr-apply-${side}" data-a="ocrapply" data-v="${side}"${checkedCount?'':' disabled'}>Apply ${checkedCount} rating${checkedCount===1?'':'s'}</button></div>
+      </div>`:''}
+    </div>`;
+  };
   return `<button data-a="tab" data-v="fixtures">← Back</button>
   <h2>Score · Matchday ${esc(m.round)}</h2><div class="card"><div class="fx">${teamTag(m.home,24)}<span class="row" style="flex-wrap:nowrap"><input class="score" type="number" min="0" inputmode="numeric" aria-label="Home score" data-sc="home" value="${esc(draft.score.home)}">–<input class="score" type="number" min="0" inputmode="numeric" aria-label="Away score" data-sc="away" value="${esc(draft.score.away)}"></span>${teamTag(m.away,24,true)}</div></div>
-  ${two('⚽ Goal scorers',counter('g','Scorer'))}${two('🅰️ Assists',counter('a','Assist'))}${two('🧤 Goalkeepers',keeper)}${two('⭐ Player ratings',ratings)}${two('🟨 Yellow cards',counter('y','Yellow'))}${two('🟥 Red cards',counter('rc','Red'))}
+  ${two('⚽ Goal scorers',counter('g','Scorer'))}${two('🅰️ Assists',counter('a','Assist'))}
+  <h2>📸 Scan ratings from screenshots</h2><div class="card"><div class="mut" style="margin-bottom:8px">Upload separate Home and Away player-rating screenshots. The scanner reads ratings privately in your browser — tap <b>Apply</b>, then <b>Save result</b> to update tournament stats.</div>${ocrCard('home')}${ocrCard('away')}</div>
+  ${two('🧤 Goalkeepers',keeper)}${two('⭐ Player ratings',ratings)}${two('🟨 Yellow cards',counter('y','Yellow'))}${two('🟥 Red cards',counter('rc','Red'))}
   <div class="row"><button class="pri grow" data-a="savem">Save result</button>${m.played?'<button class="del" data-a="clear">Clear result</button>':''}</div>`;
 },
 table(){
@@ -1059,7 +1415,23 @@ const actions={
     if(d==='0'){delete l[k]}else bump(side,p,k,+d);
     if(!Object.keys(l).length)delete draft.lines[side][p];
   },
-  tab(v){closeCropper();S.tab=v;draft=null;S.ep=null;S.fxPlan=null;S.vmid='';resetPendingPhoto();scrollTo(0,0)},
+  tab(v){closeCropper();revokeAllOcr();S.tab=v;draft=null;S.ep=null;S.fxPlan=null;S.vmid='';resetPendingPhoto();scrollTo(0,0)},
+  ocrclear(side){if(!draft?.ocr)return;revokeOcrSide(side);draft.ocr[side]=null},
+  ocrapply(side){
+    const o=draft?.ocr?.[side];if(!o?.rows?.length)return false;
+    const picked=o.rows.filter(r=>r.checked&&r.pid&&r.rating!==''&&num(r.rating)!=null);
+    if(!picked.length){note('Select at least one player and rating');return false}
+    for(const r of picked){
+      const v=num(r.rating);
+      if(v==null||v>10){note('Ratings must be between 0 and 10');return false}
+    }
+    for(const r of picked){
+      const v=Math.round(num(r.rating)*10)/10;
+      (draft.lines[side][r.pid]??={}).r=v;
+    }
+    o.rows=[];o.applied=true;o.appliedCount=picked.length;o.err='';
+    note(`Applied ${picked.length} rating${picked.length===1?'':'s'} for ${cname(D.matches[draft.id][side])}. Review below and tap Save result.`);
+  },
   mview(id){S.vmid=id;S.tab='mview';scrollTo(0,0)},
   open(id){openT(id);scrollTo(0,0);return false},
   home(){openT('');scrollTo(0,0);return false},
@@ -1110,7 +1482,7 @@ const actions={
     if(ok)note(`Created ${entries.length} matches`);else b.disabled=false;
   },
   async addm(){const home=$('nh').value,away=$('na').value,round=Math.max(1,parseInt($('nr').value)||1);if(home===away)return note('Pick two different clubs');S.fxPlan=null;await save('matches',uid(),{round,home,away,played:false})},
-  edit(id){const m=D.matches[id];draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}}))};S.tab='match';scrollTo(0,0)},
+  edit(id){revokeAllOcr();const m=D.matches[id];draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null}};S.tab='match';scrollTo(0,0)},
   async savem(_,b){
     const m=D.matches[draft.id],score={},lines={home:{},away:{}},missing=[];
     for(const side of ['home','away']){
@@ -1231,6 +1603,23 @@ document.addEventListener('change',async e=>{
       return ok;
     }});
   }
+  if(t.dataset.ocr&&isAdmin&&draft&&t.files[0]){
+    const file=t.files[0],side=t.dataset.ocr;t.value='';
+    if(!file.type.startsWith('image/'))return note('Pick an image screenshot');
+    analyzeRatingImage(side,file);
+  }
+  if(t.dataset.ocrChk&&draft?.ocr?.[t.dataset.ocrChk]?.rows?.[+t.dataset.i]){
+    const side=t.dataset.ocrChk;
+    draft.ocr[side].rows[+t.dataset.i].checked=t.checked;
+    syncOcrApplyBtn(side);
+  }
+  if(t.dataset.ocrPid&&draft?.ocr?.[t.dataset.ocrPid]?.rows?.[+t.dataset.i]){
+    const side=t.dataset.ocrPid,row=draft.ocr[side].rows[+t.dataset.i];
+    row.pid=t.value;if(t.value)row.checked=true;
+    const chk=document.querySelector(`[data-ocr-chk="${side}"][data-i="${t.dataset.i}"]`);
+    if(chk&&t.value)chk.checked=true;
+    syncOcrApplyBtn(side);
+  }
   if(t.dataset.sel){S.sel=(S.sel||[]).filter(x=>x!==t.dataset.sel);if(t.checked)S.sel.push(t.dataset.sel);render()}
   if(t.dataset.add&&draft&&t.value){
     const {add:k,side}=t.dataset,l=draft.lines[side][t.value]??={};
@@ -1238,6 +1627,11 @@ document.addEventListener('change',async e=>{
     render();
   }
 });
+function syncOcrApplyBtn(side){
+  const btn=$('ocr-apply-'+side),o=draft?.ocr?.[side];if(!btn||!o)return;
+  const n=o.rows.filter(r=>r.checked&&r.pid&&r.rating!==''&&num(r.rating)!=null).length;
+  btn.disabled=!n;btn.textContent=`Apply ${n} rating${n===1?'':'s'}`;
+}
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');if(!b||!ready&&b.dataset.a!=='tab')return;
   if(await actions[b.dataset.a](b.dataset.v,b)!==false&&!['csv'].includes(b.dataset.a))render();
@@ -1339,6 +1733,12 @@ document.addEventListener('input',e=>{
   if(t.id==='crop-zoom'&&_crop){_crop.zoom=parseFloat(t.value)||1;drawCrop();return}
   if(t.id==='mpn')S.mpName=t.value;
   if(!draft)return;
+  if(t.dataset.ocrVal&&draft?.ocr?.[t.dataset.ocrVal]?.rows?.[+t.dataset.i]){
+    const side=t.dataset.ocrVal;
+    draft.ocr[side].rows[+t.dataset.i].rating=t.value;
+    syncOcrApplyBtn(side);
+    return;
+  }
   if(t.dataset.sc)draft.score[t.dataset.sc]=t.value;
   if(t.dataset.k)(draft.lines[t.dataset.side][t.dataset.p]??={})[t.dataset.k]=t.value;
 });
@@ -1359,6 +1759,7 @@ const lost=()=>{$('status').textContent='Could not load data. Check your interne
 function openT(id){
   stops.forEach(f=>f());stops=[];
   closeCropper();
+  revokeAllOcr();
   tid=id;D.clubs={};D.matches={};managers={};myClub='';draft=null;
   S={...S,tab:'home',pclub:'',mclub:'',club:'all',manage:false,sel:[],ed:'',ren:'',ep:null,fxPlan:null,vmid:''};
   resetPendingPhoto();
