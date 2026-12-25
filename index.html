@@ -115,6 +115,12 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .stp input{flex:1;min-width:0;width:100%;padding:8px 2px;text-align:center}
 .add{width:100%;padding:8px 4px;border-style:dashed}
 .sum{font-size:13px;color:var(--mut);margin-bottom:10px}
+.mstat th{font-size:11px;padding:4px;border-bottom:1px solid var(--line);font-weight:600}
+.mstat td{padding:6px 4px;border-bottom:0;font-size:14px}
+.mstat td.n{white-space:normal}
+.mstat tr+tr td{border-top:1px solid #252f5766}
+.mstat th:last-child,.mstat td:last-child{text-align:right}
+.gk-block+.gk-block{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
 #note{position:fixed;left:12px;right:12px;bottom:80px;z-index:3;max-width:500px;margin:auto;background:var(--acc);color:var(--on);font-weight:600;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px #000a;pointer-events:none}
 [hidden]{display:none!important}
 </style>
@@ -879,11 +885,29 @@ mview(){
     if(h==='<div class="mut">—</div>'&&a==='<div class="mut">—</div>')return '';
     return `<h2>${title}</h2><div class="card cols">${[['home',h],['away',a]].map(([s,body])=>`<div><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${body}</div>`).join('')}</div>`;
   };
+  const gkRows=s=>{
+    const cid=m[s],ps=D.clubs[cid]?.players||[];
+    return ps.filter(p=>p.gk&&m.lines?.[s]?.[p.id]).map(p=>{
+      const l=m.lines[s][p.id];
+      return `<tr><td class="n"><div class="who">${avatarEl(cid,p,24)}<span>${esc(p.name)}</span></div></td><td>${l.s??'–'}</td><td><b>${l.r??'–'}</b></td></tr>`;
+    }).join('');
+  };
+  const gkh=gkRows('home'),gka=gkRows('away');
+  const gkSec=(gkh||gka)?`<h2>🧤 Goalkeepers</h2><div class="card">${[['home',gkh],['away',gka]].map(([s,rows])=>`<div class="gk-block"><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${rows?`<table class="mstat"><tr><th class="n">Player</th><th>Saves</th><th>Rating</th></tr>${rows}</table>`:'<div class="mut">—</div>'}</div>`).join('')}</div>`:'';
+  const rtRows=s=>{
+    const cid=m[s],ps=D.clubs[cid]?.players||[];
+    return ps.filter(p=>!p.gk&&m.lines?.[s]?.[p.id]?.r!=null).map(p=>{
+      const l=m.lines[s][p.id];
+      return `<tr><td class="n"><div class="who">${avatarEl(cid,p,24)}<span>${esc(p.name)}</span></div></td><td><b>${esc(l.r)}</b></td></tr>`;
+    }).join('');
+  };
+  const rth=rtRows('home'),rta=rtRows('away');
+  const rtSec=(rth||rta)?`<h2>⭐ Player ratings</h2><div class="card cols">${[['home',rth],['away',rta]].map(([s,rows])=>`<div><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${rows?`<table class="mstat"><tr><th class="n">Player</th><th>Rating</th></tr>${rows}</table>`:'<div class="mut">—</div>'}</div>`).join('')}</div>`:'';
   const body=[
     section('⚽ Goals',(p,l,c)=>l?.g>0?item(c,p,l.g>1?'×'+l.g:'1'):''),
     section('🅰️ Assists',(p,l,c)=>l?.a>0?item(c,p,l.a>1?'×'+l.a:'1'):''),
-    section('🧤 Goalkeepers',(p,l,c)=>p.gk&&l?item(c,p,`${l.s??'–'} ${l.s===1?'save':'saves'} · ${l.r??'–'}`):''),
-    section('⭐ Player ratings',(p,l,c)=>!p.gk&&l?.r!=null?item(c,p,esc(l.r)):''),
+    gkSec,
+    rtSec,
     section('🟨 Yellow cards',(p,l,c)=>l?.y>0?item(c,p,l.y>1?'×'+l.y:'1'):''),
     section('🟥 Red cards',(p,l,c)=>l?.rc>0?item(c,p,l.rc>1?'×'+l.rc:'1'):''),
   ].join('');
