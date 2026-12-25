@@ -126,7 +126,7 @@ let user=null,isAdmin=false,myClub='',managers={},tid='',tours={},stops=[];
 const root=()=>'tournaments/'+tid+'/';
 const D={clubs:{},matches:{}};
 let db=null,ready=false,draft=null;
-let S={tab:'home',pclub:'',pgk:false,club:'all',kind:'goals',mclub:'',ep:null,fxPlan:null,mpName:'',mpPreview:'',mpFileKey:''};
+let S={tab:'home',pclub:'',pgk:false,club:'all',kind:'goals',mclub:'',ep:null,fxPlan:null,mpName:'',mpPreview:'',mpFileKey:'',vmid:''};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -419,11 +419,10 @@ function summary(m){
   const side=s=>{
     const ps=D.clubs[m[s]]?.players||[],get=k=>ps.filter(p=>m.lines?.[s]?.[p.id]?.[k]>0).map(p=>{const n=m.lines[s][p.id][k];return esc(p.name)+(n>1?' ×'+n:'')});
     const row=(i,a)=>a.length?`<div>${i} ${a.join(', ')}</div>`:'';
-    const gk=ps.filter(p=>p.gk&&m.lines?.[s]?.[p.id]).map(p=>{const l=m.lines[s][p.id];return `<div>🧤 ${esc(p.name)}: ${l.s??'–'} saves, ${l.r??'–'}</div>`}).join('');
-    const rt=ps.filter(p=>!p.gk&&m.lines?.[s]?.[p.id]?.r!=null).map(p=>esc(p.name)+' '+m.lines[s][p.id].r);
-    return `<div>${row('⚽',get('g'))}${row('🅰️',get('a'))}${row('🟨',get('y'))}${row('🟥',get('rc'))}${gk}${row('⭐',rt)}</div>`;
+    return row('⚽',get('g'))+row('🟥',get('rc'));
   };
-  return `<div class="cols sum">${side('home')}${side('away')}</div>`;
+  const h=side('home'),a=side('away');
+  return (h||a)?`<div class="cols sum"><div>${h}</div><div>${a}</div></div>`:'';
 }
 const opts=(sel)=>clubs().map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 
@@ -488,7 +487,7 @@ fixtures(){
   for(const m of ms){
     if(m.round!==round){round=m.round;h+=`<div class="row"><h2 class="grow">Matchday ${esc(round)}</h2>${man?`<button class="del" data-a="delround" data-v="${esc(round)}">Delete matchday</button>`:''}</div>`}
     h+=`<div class="card">${man?`<label class="row" style="margin-bottom:8px"><input type="checkbox" data-sel="${esc(m.id)}"${sel.has(m.id)?' checked':''}> Select match</label>`:''}<div class="fx">${teamTag(m.home,22)}<span>${m.played?`<b>${esc(m.score.home)} – ${esc(m.score.away)}</b>`:'vs'}</span>${teamTag(m.away,22,true)}</div>`;
-    if(!man)h+=`${m.played?summary(m):''}${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(m.id)}">${m.played?'Edit result &amp; stats':'Enter result &amp; stats'}</button>`:''}`;
+    if(!man)h+=`${m.played?summary(m):''}${isAdmin?(m.played?`<div class="row"><button class="grow" data-a="mview" data-v="${esc(m.id)}">View stats</button><button class="grow" data-a="edit" data-v="${esc(m.id)}">Edit result &amp; stats</button></div>`:`<button style="width:100%" data-a="edit" data-v="${esc(m.id)}">Enter result &amp; stats</button>`):(m.played?`<button style="width:100%" data-a="mview" data-v="${esc(m.id)}">View match details</button>`:'')}`;
     else if(S.ed===m.id)h+=`<div class="row">Matchday <input id="er" type="number" min="1" style="width:80px" value="${esc(m.round)}"></div>${m.played?'<div class="mut">To change clubs of a played match, clear its result first.</div>':`<div class="row" style="margin-top:8px"><select id="eh" class="grow">${opts(m.home)}</select><select id="ea" class="grow">${opts(m.away)}</select></div>`}<div class="row" style="margin-top:8px"><button class="pri grow" data-a="savefx" data-v="${esc(m.id)}">Save</button><button data-a="editfx" data-v="">Cancel</button></div>`;
     else h+=`<div class="row"><button class="grow" data-a="editfx" data-v="${esc(m.id)}">Edit fixture</button><button class="del grow" data-a="delone" data-v="${esc(m.id)}">Delete</button></div>`;
     h+='</div>';
@@ -630,12 +629,40 @@ media(){
       </div>`;
     }).join('')}
   </div>`:''}`;
+},
+mview(){
+  const m=D.matches[S.vmid];
+  if(!m||!m.played)return `<button data-a="tab" data-v="fixtures">← Back</button><div class="card mut" style="margin-top:10px">Match details are not available.</div>`;
+  const sideRows=(s,fn)=>{
+    const cid=m[s],ps=D.clubs[cid]?.players||[];
+    const rows=ps.map(p=>fn(p,m.lines?.[s]?.[p.id],cid)).filter(Boolean);
+    return rows.length?rows.join(''):'<div class="mut">—</div>';
+  };
+  const item=(cid,p,val)=>`<div class="who" style="margin-bottom:6px">${avatarEl(cid,p,24)}<span style="flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere">${esc(p.name)}</span><b style="white-space:nowrap">${val}</b></div>`;
+  const section=(title,fn)=>{
+    const h=sideRows('home',fn),a=sideRows('away',fn);
+    if(h==='<div class="mut">—</div>'&&a==='<div class="mut">—</div>')return '';
+    return `<h2>${title}</h2><div class="card cols">${[['home',h],['away',a]].map(([s,body])=>`<div><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${body}</div>`).join('')}</div>`;
+  };
+  const body=[
+    section('⚽ Goals',(p,l,c)=>l?.g>0?item(c,p,l.g>1?'×'+l.g:'1'):''),
+    section('🅰️ Assists',(p,l,c)=>l?.a>0?item(c,p,l.a>1?'×'+l.a:'1'):''),
+    section('🧤 Goalkeepers',(p,l,c)=>p.gk&&l?item(c,p,`${l.s??'–'} ${l.s===1?'save':'saves'} · ${l.r??'–'}`):''),
+    section('⭐ Player ratings',(p,l,c)=>!p.gk&&l?.r!=null?item(c,p,esc(l.r)):''),
+    section('🟨 Yellow cards',(p,l,c)=>l?.y>0?item(c,p,l.y>1?'×'+l.y:'1'):''),
+    section('🟥 Red cards',(p,l,c)=>l?.rc>0?item(c,p,l.rc>1?'×'+l.rc:'1'):''),
+  ].join('');
+  return `<button data-a="tab" data-v="fixtures">← Back</button>
+  <h2>Matchday ${esc(m.round)} · Match details</h2>
+  <div class="card"><div class="fx">${teamTag(m.home,24)}<span><b>${esc(m.score.home)} – ${esc(m.score.away)}</b></span>${teamTag(m.away,24,true)}</div></div>
+  ${body||'<div class="card mut">No player stats recorded for this match.</div>'}
+  ${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(S.vmid)}">Edit result &amp; stats</button>`:''}`;
 }};
 
 function render(){
   $('crumb').hidden=!tid;$('nav').hidden=!tid;$('tname').textContent=tours[tid]?.name||'';
   if(tid&&S.tab==='media'&&!isAdmin)S.tab='home';
-  $('nav').innerHTML=[['home','Home','🏠'],['clubs','Clubs','🛡️'],['players','Players','👤'],['media','Media','🖼️'],['fixtures','Fixtures','📅'],['table','Table','🏆'],['stats','Stats','📊']].filter(([k])=>isAdmin||(!['clubs','media'].includes(k)&&(k!=='players'||myClub))).map(([k,v,i])=>`<button data-a="tab" data-v="${k}" aria-current="${S.tab===k||(k==='fixtures'&&S.tab==='match')}"><span>${i}</span>${v}</button>`).join('');
+  $('nav').innerHTML=[['home','Home','🏠'],['clubs','Clubs','🛡️'],['players','Players','👤'],['media','Media','🖼️'],['fixtures','Fixtures','📅'],['table','Table','🏆'],['stats','Stats','📊']].filter(([k])=>isAdmin||(!['clubs','media'].includes(k)&&(k!=='players'||myClub))).map(([k,v,i])=>`<button data-a="tab" data-v="${k}" aria-current="${S.tab===k||(k==='fixtures'&&['match','mview'].includes(S.tab))}"><span>${i}</span>${v}</button>`).join('');
   if(!ready)return;
   const typed={};document.querySelectorAll('#cn,#pn,#me,#tn').forEach(e=>typed[e.id]=e.value);
   const epEl=$('epn'),epVal=epEl?{pid:epEl.dataset.pid,v:epEl.value}:null;
@@ -688,7 +715,8 @@ const actions={
     if(d==='0'){delete l[k]}else bump(side,p,k,+d);
     if(!Object.keys(l).length)delete draft.lines[side][p];
   },
-  tab(v){S.tab=v;draft=null;S.ep=null;S.fxPlan=null;resetPendingPhoto();scrollTo(0,0)},
+  tab(v){S.tab=v;draft=null;S.ep=null;S.fxPlan=null;S.vmid='';resetPendingPhoto();scrollTo(0,0)},
+  mview(id){S.vmid=id;S.tab='mview';scrollTo(0,0)},
   open(id){openT(id);scrollTo(0,0);return false},
   home(){openT('');scrollTo(0,0);return false},
   rename(id){S.ren=id},
@@ -970,7 +998,7 @@ const lost=()=>{$('status').textContent='Could not load data. Check your interne
 function openT(id){
   stops.forEach(f=>f());stops=[];
   tid=id;D.clubs={};D.matches={};managers={};myClub='';draft=null;
-  S={...S,tab:'home',pclub:'',mclub:'',club:'all',manage:false,sel:[],ed:'',ren:'',ep:null,fxPlan:null};
+  S={...S,tab:'home',pclub:'',mclub:'',club:'all',manage:false,sel:[],ed:'',ren:'',ep:null,fxPlan:null,vmid:''};
   resetPendingPhoto();
   history.replaceState(null,'',id?'#t='+id:location.pathname+location.search);
   if(!id){ready=true;status();render();return}
