@@ -1183,9 +1183,18 @@ home(){
   const top=st.filter(s=>s.goals).sort((x,y)=>y.goals-x.goals)[0],lead=done.length?table()[0]:null;
   const squad=cs.reduce((n,c)=>n+(c.players||[]).filter(p=>!p.gone).length,0);
   const go=(tab,icon,label)=>`<button data-a="tab" data-v="${tab}">${icon}<br>${label}</button>`;
+  const kmId=tours[tid]?.keyMatchId||'';
+  const km=kmId&&D.matches[kmId]?.played?{id:kmId,...D.matches[kmId]}:null;
+  const kmOpts=[...done].sort((a,b)=>(b.round-a.round)||b.id.localeCompare(a.id)).map(m=>`<option value="${esc(m.id)}"${m.id===km?.id?' selected':''}>MD ${esc(m.round)} · ${esc(cname(m.home))} ${esc(m.score.home)}–${esc(m.score.away)} ${esc(cname(m.away))}</option>`).join('');
+  const keyPicker=(isAdmin&&done.length)?`<div style="border-top:1px solid var(--line-soft);margin-top:10px;padding-top:10px"><label class="mut" style="display:block;margin-bottom:4px">Admin · Key match result on Home (1 only)</label><select id="key-match-sel" style="width:100%" aria-label="Choose key match result"><option value="">Show next match (default)</option>${kmOpts}</select></div>`:'';
+  const spotlight=km
+    ?`<div class="card"><div class="row" style="margin-bottom:6px"><span class="badge ok">⭐ Key match result</span><span class="mut">Matchday ${esc(km.round)}</span><span class="spacer"></span>${isAdmin?`<button type="button" class="sm" data-a="setkeymatch" data-v="">Clear</button>`:''}</div><div class="fx">${teamTag(km.home,24)}<span><b>${esc(km.score.home)} – ${esc(km.score.away)}</b></span>${teamTag(km.away,24,true)}</div>${summary(km)}<button style="width:100%" data-a="mview" data-v="${esc(km.id)}">View match details</button>${keyPicker}</div>`
+    :next
+      ?`<div class="card"><div class="mut">Next match · Matchday ${esc(next.round)}</div><div class="fx">${teamTag(next.home,24)}<span>vs</span>${teamTag(next.away,24,true)}</div>${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(next.id)}">Enter result</button>`:''}${keyPicker}</div>`
+      :keyPicker?`<div class="card">${keyPicker.replace('border-top:1px solid var(--line-soft);margin-top:10px;padding-top:10px','')}</div>`:'';
   return `<div class="hero"><div>Welcome to the</div><h2>MATCHDAY<br>HUB</h2><p>Fixtures, results and player stats in one place.</p><button class="pri" data-a="tab" data-v="${isAdmin&&cs.length<2?'clubs':'fixtures'}">${isAdmin&&cs.length<2?'Set up clubs':isAdmin&&!ms.length?'Make fixtures':'Go to matches'}</button></div>
   <div class="tiles"><div class="tile"><b>${cs.length}</b>Clubs</div><div class="tile"><b>${squad}</b>Players</div><div class="tile"><b>${done.length}/${ms.length}</b>Played</div></div>
-  ${next?`<div class="card"><div class="mut">Next match · Matchday ${esc(next.round)}</div><div class="fx">${teamTag(next.home,24)}<span>vs</span>${teamTag(next.away,24,true)}</div>${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(next.id)}">Enter result</button>`:''}</div>`:''}
+  ${spotlight}
   ${lead?`<div class="tiles two"><div class="tile">League leader<div class="tile-media">${logoEl(lead.id,38)}</div><b>${esc(lead.name)}</b>${lead.pts} pts</div><div class="tile">Top scorer${top?`<div class="tile-media">${avatarEl(top.club,top,38)}</div>`:''}<b>${top?esc(top.name):'–'}</b>${top?`${top.goals} goals · ${esc(cname(top.club))}`:''}</div></div>`:''}
   <div class="tiles">${go('fixtures','📅','Fixtures')}${go('table','🏆','Table')}${go('stats','📊','Stats')}${go('news','📰','Media')}${go('clubs','🛡️','Clubs')}${go('settings','⚙️','Settings')}</div>`;
 },
@@ -1809,6 +1818,16 @@ const actions={
     note(`Applied ${picked.length} rating${picked.length===1?'':'s'} for ${cname(D.matches[draft.id][side])}. Review below and tap Save result.`);
   },
   mview(id){S.vmid=id;S.tab='mview';scrollTo(0,0)},
+  async setkeymatch(id){
+    if(!isAdmin||!tid)return false;
+    const val=id&&D.matches[id]?.played?id:'';
+    const next={...tours[tid],keyMatchId:val};
+    try{
+      await db.doc('tournaments/'+tid).set(next);
+      tours[tid]=next;
+      note(val?'Key match result updated on Home':'Showing next match on Home');
+    }catch{note('Could not update key match');return false}
+  },
   open(id){openT(id);scrollTo(0,0);return false},
   home(){openT('');scrollTo(0,0);return false},
   rename(id){S.ren=id},
@@ -2246,6 +2265,7 @@ document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='pg')S.pgk=t.checked;
   if(t.id==='fc'){S.club=t.value;render()}
+  if(t.id==='key-match-sel'&&isAdmin){if(await actions.setkeymatch(t.value)!==false)render()}
   if(t.id==='mstatsimg'&&isAdmin&&draft&&t.files[0]){
     const file=t.files[0];t.value='';
     if(!file.type.startsWith('image/'))return note('Pick an image screenshot');
@@ -2333,7 +2353,7 @@ function start(){
   db.collection('tournaments').onSnapshot(q=>{
     tours=Object.fromEntries(q.docs.map(d=>[d.id,d.data()]));
     if(!loaded){loaded=true;go();return}
-    if(tid&&!tours[tid])openT('');else if(tid){$('tname').textContent=tours[tid].name}else remoteRender();
+    if(tid&&!tours[tid])openT('');else if(tid){$('tname').textContent=tours[tid].name;if(ready&&S.tab==='home')remoteRender()}else remoteRender();
   },lost);
   authObj.onAuthStateChanged(u=>{
     user=u;signed=true;
