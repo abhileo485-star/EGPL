@@ -232,6 +232,29 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .stats-shot{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block;cursor:zoom-in;background:var(--surface-2)}
 .img-ov{position:fixed;inset:0;z-index:20;background:rgba(4,7,18,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px}
 .img-ov img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain;border-radius:10px}
+.ptable tr.t-click{cursor:pointer}
+.ptable tr.t-click:hover td{filter:brightness(1.08)}
+.ptable tr.t-click:focus-visible{outline:2px solid var(--acc-ink);outline-offset:-2px}
+.cm-grp{font:700 12px/1 var(--head);text-transform:uppercase;letter-spacing:.6px;color:var(--mut);margin:2px 0 6px}
+.cm-grp.up{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.cm-row{display:flex;align-items:center;gap:5px;width:100%;background:none;border:0;border-radius:8px;padding:8px 2px;font-weight:400;text-align:left;color:var(--ink)}
+.cm-row+.cm-row{border-top:1px solid var(--line-soft)}
+button.cm-row:hover{background:var(--surface-2)}
+.cm-row.up{opacity:.82}
+.cm-pad{width:18px;flex-shrink:0}
+.cm-mid{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:5px;flex:1;min-width:0;align-items:center}
+.cm-side{display:flex;align-items:center;gap:4px;min-width:0;font-size:12px;font-weight:600}
+.cm-side.h{justify-content:flex-end;text-align:right}
+.cm-side.a{justify-content:flex-start;text-align:left}
+.cm-side span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm-sc{display:inline-block;padding:2px 6px;border-radius:6px;font:800 13px/1.15 var(--head);background:var(--acc);color:var(--on);white-space:nowrap;font-variant-numeric:tabular-nums}
+.cm-vs{display:inline-block;padding:2px 6px;border-radius:6px;font:700 12px/1.15 var(--head);background:var(--surface);color:var(--mut);white-space:nowrap}
+.cpop-ov{position:fixed;inset:0;z-index:18;background:rgba(4,7,18,.82);display:flex;align-items:center;justify-content:center;padding:14px}
+.cpop-dlg{position:relative;overflow:hidden;background:var(--card);border:1px solid color-mix(in srgb,var(--c1,#3b82f6) 45%,var(--line));border-radius:18px;width:100%;max-width:440px;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.cpop-dlg:before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--c1,#3b82f6),var(--c2,#22c55e))}
+.cpop-hdr{display:flex;align-items:center;gap:10px;padding:14px 14px 10px;border-bottom:1px solid var(--line-soft)}
+.cpop-body{padding:10px 14px;overflow-y:auto;flex:1;min-height:0}
+.cpop-ftr{padding:10px 14px;border-top:1px solid var(--line-soft)}
 #note{position:fixed;left:12px;right:12px;bottom:80px;z-index:3;max-width:500px;margin:auto;background:var(--acc);color:var(--on);font-weight:600;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none}
 [hidden]{display:none!important}
 </style>
@@ -244,6 +267,7 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 <main id="main"></main>
 <nav id="nav"></nav>
 <div id="crop-modal" class="crop-ov" role="dialog" aria-modal="true" aria-labelledby="crop-title" hidden></div>
+<div id="club-modal" class="cpop-ov" role="dialog" aria-modal="true" aria-label="Club matches" hidden></div>
 <div id="img-modal" class="img-ov" role="dialog" aria-modal="true" aria-label="Match stats screenshot zoom" hidden><button type="button" class="sm" data-a="closeimg" style="align-self:flex-end">✕ Close</button><img id="img-modal-pic" alt="Match stats screenshot"></div>
 <div id="note" role="status" hidden></div>
 <script>
@@ -674,10 +698,16 @@ function playerStats(){
   }
   return Object.values(out).map(s=>({...s,rating:s.rn?s.rs/s.rn:null})).filter(s=>s.apps||!s.gone);
 }
+function playedSort(a,b){
+  const pa=a.playedAt||0,pb=b.playedAt||0;
+  if(pa&&pb&&pa!==pb)return pa-pb;
+  if(pa&&!pb)return 1;
+  if(!pa&&pb)return -1;
+  return (a.round-b.round)||a.id.localeCompare(b.id);
+}
 function table(){
   const t={};for(const c of clubs())t[c.id]={id:c.id,name:c.name,p:0,w:0,d:0,l:0,gf:0,ga:0,pts:0,form:[]};
-  for(const m of matches()){
-    if(!m.played)continue;
+  for(const m of matches().filter(x=>x.played).sort(playedSort)){
     for(const [a,b] of [['home','away'],['away','home']]){
       const r=t[m[a]];if(!r)continue;const f=m.score[a],g=m.score[b];
       r.p++;r.gf+=f;r.ga+=g;
@@ -815,6 +845,48 @@ function clubDashHtml(cid,c){
       ${isAdmin&&missingTeamStats?'<br>Tip: open <b>Edit result &amp; stats</b> to auto-read possession, passes &amp; shots from each match screenshot.':''}
     </div>
   </div>`;
+}
+function clubMatches(cid){
+  const all=matches().filter(m=>m.home===cid||m.away===cid);
+  return {
+    completed:all.filter(m=>m.played).sort(playedSort),
+    upcoming:all.filter(m=>!m.played).sort((a,b)=>(a.round-b.round)||a.id.localeCompare(b.id))
+  };
+}
+function clubMatchesHtml(cid){
+  const {completed,upcoming}=clubMatches(cid);
+  if(!completed.length&&!upcoming.length)return '<div class="mut">No matches scheduled yet.</div>';
+  const rowHtml=(m,idx)=>{
+    const isHome=m.home===cid,f=m.score?.[isHome?'home':'away']??0,g=m.score?.[isHome?'away':'home']??0;
+    const res=f>g?'W':f===g?'D':'L';
+    const mid=`<span class="cm-mid"><span class="cm-side h"><span>${esc(cname(m.home))}</span>${logoEl(m.home,18)}</span><span class="${m.played?'cm-sc':'cm-vs'}">${m.played?`${esc(m.score.home)} – ${esc(m.score.away)}`:'vs'}</span><span class="cm-side a">${logoEl(m.away,18)}<span>${esc(cname(m.away))}</span></span></span>`;
+    if(m.played){
+      return `<button type="button" class="cm-row" data-a="mview" data-v="${esc(m.id)}">${formIcon(res,idx===completed.length-1)}${mid}<span class="chev" style="font-size:16px">›</span></button>`;
+    }
+    return isAdmin
+      ?`<button type="button" class="cm-row up" data-a="edit" data-v="${esc(m.id)}"><span class="cm-pad" aria-hidden="true"></span>${mid}<span class="chev" style="font-size:16px">›</span></button>`
+      :`<div class="cm-row up"><span class="cm-pad" aria-hidden="true"></span>${mid}</div>`;
+  };
+  let h=`<div class="cm-grp">Completed (${completed.length})</div>`;
+  h+=completed.length?completed.map(rowHtml).join(''):'<div class="mut" style="padding:4px 0">No completed matches yet.</div>';
+  h+=`<div class="cm-grp up">Upcoming (${upcoming.length})</div>`;
+  h+=upcoming.length?upcoming.map((m,i)=>rowHtml(m,i)).join(''):'<div class="mut" style="padding:4px 0">No upcoming matches left.</div>';
+  return h;
+}
+function closeClubPop(){
+  const el=$('club-modal');if(el){el.hidden=true;el.innerHTML=''}
+}
+function openClubPop(cid){
+  const c=D.clubs[cid];if(!c)return;
+  const [c1,c2]=getClubColors(cid),tb=table().find(r=>r.id===cid);
+  const rec=tb?`${tb.p}P · ${tb.w}W ${tb.d}D ${tb.l}L · GD ${tb.gf-tb.ga>=0?'+':''}${tb.gf-tb.ga} · ${tb.pts} pts`:'';
+  const el=$('club-modal');
+  el.innerHTML=`<div class="cpop-dlg" style="--c1:${c1};--c2:${c2}">
+    <div class="cpop-hdr">${logoEl(cid,34)}<div class="grow" style="min-width:0"><div style="font:800 18px/1.1 var(--head);text-transform:uppercase;overflow-wrap:anywhere">${esc(c.name)}</div>${rec?`<div class="mut" style="margin-top:2px">${rec}</div>`:''}</div><button type="button" class="sm" data-a="closeclubpop" aria-label="Close popup">✕</button></div>
+    <div class="cpop-body">${clubMatchesHtml(cid)}</div>
+    <div class="cpop-ftr"><button type="button" class="pri" style="width:100%" data-a="vclub" data-v="${esc(cid)}">Open ${esc(c.name)} stats &amp; squad ›</button></div>
+  </div>`;
+  el.hidden=false;
 }
 
 /* eFootball match stats screenshot OCR parser */
@@ -1570,9 +1642,9 @@ match(){
 table(){
   const rows=table();if(!rows.length)return '<div class="card">Add clubs to see the points table.</div>';
   const elimLabel=rows.length>9?'7th+':rows.length>7?`7th–${rows.length}th`:'7th–9th';
-  return `<h2>Points table</h2><div class="card"><div class="scroll"><table class="ptable"><tr><th class="n">Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Last 3</th></tr>${rows.map((r,i)=>{
+  return `<h2>Points table</h2><div class="card"><div class="mut" style="margin-bottom:8px">Tap any club to view its completed &amp; upcoming matches.</div><div class="scroll"><table class="ptable"><tr><th class="n">Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Last 3</th></tr>${rows.map((r,i)=>{
     const q=i<2?'q-semi':i<6?'q-play':'q-elim',z=(i===2||i===6)?' q-zone':'';
-    return `<tr class="${q}${z}"><td class="n"><div class="club-cell"><span class="pos">${i+1}</span>${logoEl(r.id,22)}<span>${esc(r.name)}</span></div></td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gf-r.ga}</td><td><b>${r.pts}</b></td><td>${formStrip(r.form)}</td></tr>`;
+    return `<tr class="${q}${z} t-click" data-a="clubpop" data-v="${esc(r.id)}" role="button" tabindex="0" aria-label="View ${esc(r.name)} matches"><td class="n"><div class="club-cell"><span class="pos">${i+1}</span>${logoEl(r.id,22)}<span>${esc(r.name)}</span></div></td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gf-r.ga}</td><td><b>${r.pts}</b></td><td>${formStrip(r.form)}</td></tr>`;
   }).join('')}</table></div>
   <div class="legend"><span><i class="dot semi"></i>1st–2nd · Direct Semi-Finals</span><span><i class="dot play"></i>3rd–6th · Playoff Round</span><span><i class="dot elim"></i>${elimLabel} · Eliminated</span></div>
   <div class="legend" style="margin-top:8px;padding-top:8px"><span>${formIcon('W')}Win</span><span>${formIcon('D')}Draw</span><span>${formIcon('L')}Loss</span><span>(Ringed = latest match)</span></div></div>`;
@@ -1647,6 +1719,7 @@ club(){
   <div class="card" style="margin-top:10px"><div class="row">${logoEl(cid,52)}<div class="grow" style="min-width:120px"><h2 style="margin:0">${esc(c.name)}</h2><div class="mut">${ps.length} player${ps.length===1?'':'s'}${rec?' · '+rec:''}</div>${myClub===cid?`<div style="margin-top:4px"><span class="badge ${myCanEdit?'ok':''}">${myCanEdit?'Manager · Editing enabled':'Manager · View only'}</span></div>`:''}</div></div></div>`;
   if(myClub===cid&&!myCanEdit)h+=`<div class="infobox">Editing is currently locked by the admin. You can view your club's stats and post news in Media.</div>`;
   h+=clubDashHtml(cid,c);
+  h+=`<h2>Matches</h2><div class="card">${clubMatchesHtml(cid)}</div>`;
   h+=`<h2>🧤 Goalkeepers (${gks.length})</h2><div class="card scroll">${gks.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>Saves</th><th>CS</th><th>Rating</th></tr>${gks.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.saves}</b></td><td>${s.cs}</td><td><b>${s.rating==null?'–':s.rating.toFixed(2)}</b></td></tr>`).join('')}</table>`:'<div class="mut">No goalkeepers in squad yet.</div>'}</div>
   <h2>⚽ Outfield Players (${out.length})</h2><div class="card scroll">${out.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>G</th><th>A</th><th>YC</th><th>RC</th></tr>${out.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.goals}</b></td><td>${s.assists}</td><td>${s.yellow}</td><td>${s.red}</td></tr>`).join('')}</table>`:'<div class="mut">No outfield players in squad yet.</div>'}</div>
   <div class="mut">M = matches, CS = clean sheets, G = goals, A = assists, YC = yellow cards, RC = red cards.</div>`;
@@ -2051,7 +2124,7 @@ const actions={
     if(!Object.keys(l).length)delete draft.lines[side][p];
   },
   tab(v){
-    closeCropper();revokeAllOcr();
+    closeCropper();closeClubPop();revokeAllOcr();
     S.tab=v==='players'?'clubs':v==='media'?'news':v;
     draft=null;S.ep=null;S.fxPlan=null;S.vmid='';
     if(S.tab!=='newswrite'){S.nedit=null;S.nDraftImg='';S.nDraftMeta=''}
@@ -2087,7 +2160,9 @@ const actions={
     o.rows=[];o.applied=true;o.appliedCount=picked.length;o.err='';
     note(`Applied ${picked.length} rating${picked.length===1?'':'s'} for ${cname(D.matches[draft.id][side])}. Review below and tap Save result.`);
   },
-  mview(id){S.vmid=id;S.tab='mview';scrollTo(0,0)},
+  mview(id){closeClubPop();S.vmid=id;S.tab='mview';scrollTo(0,0)},
+  clubpop(id){openClubPop(id);return false},
+  closeclubpop(){closeClubPop();return false},
   async setkeymatch(id){
     if(!isAdmin||!tid)return false;
     const val=id&&D.matches[id]?.played?id:'';
@@ -2122,7 +2197,7 @@ const actions={
     try{await db.doc(root()+'managers/'+email).set(next);managers[email]=next;note(next.canEdit?'Player editing enabled for '+email:'Player editing locked for '+email)}
     catch{note('Could not update manager access');return false}
   },
-  vclub(id){S.vclub=id;S.pclub=id;S.ep=null;S.tab='club';scrollTo(0,0)},
+  vclub(id){closeClubPop();S.vclub=id;S.pclub=id;S.ep=null;S.tab='club';scrollTo(0,0)},
   squad(id){actions.vclub(id)},
   mclub(id){closeCropper();S.mclub=id;resetPendingPhoto();S.tab='logos';scrollTo(0,0)},
   editp(id,b){
@@ -2199,7 +2274,7 @@ const actions={
   },
   async addm(){const home=$('nh').value,away=$('na').value,round=Math.max(1,parseInt($('nr').value)||1);if(home===away)return note('Pick two different clubs');S.fxPlan=null;await save('matches',uid(),{round,home,away,played:false})},
   edit(id){
-    revokeAllOcr();const m=D.matches[id],shot=safeImg(m.statsImg);
+    closeClubPop();revokeAllOcr();const m=D.matches[id],shot=safeImg(m.statsImg);
     const tsClone=JSON.parse(JSON.stringify({home:m.teamStats?.home||{},away:m.teamStats?.away||{}}));
     draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null},statsImg:shot,statsMeta:shot?'Current screenshot attached':'',teamStats:tsClone,tsBusy:false,tsStatus:''};
     S.tab='match';scrollTo(0,0);
@@ -2258,7 +2333,7 @@ const actions={
     const sig=JSON.stringify([score,lines,Boolean(shot),teamStats]);
     if(missing.length&&draft.warned!==sig){draft.warned=sig;note('Missing: '+missing.join(', ')+'. Tap Save again to save anyway.');return false}
     b.disabled=true;
-    const payload={round:m.round,home:m.home,away:m.away,played:true,score,lines};
+    const payload={round:m.round,home:m.home,away:m.away,played:true,playedAt:(m.played&&m.playedAt)||Date.now(),score,lines};
     if(shot)payload.statsImg=shot;
     if(Object.keys(teamStats).length)payload.teamStats=teamStats;
     if(await save('matches',draft.id,payload)){actions.tab('fixtures');note('Saved. Table and stats updated.')}else{b.disabled=false;return false}
@@ -2612,8 +2687,19 @@ document.addEventListener('change',async e=>{
     }
   }
 });
-document.addEventListener('click',e=>{if(e.target.id==='img-modal')actions.closeimg()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('img-modal').hidden)actions.closeimg()});
+document.addEventListener('click',e=>{
+  if(e.target.id==='img-modal')actions.closeimg();
+  if(e.target.id==='club-modal')actions.closeclubpop();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if(!$('img-modal').hidden)actions.closeimg();
+    else if(!$('club-modal').hidden)actions.closeclubpop();
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('tr.t-click[data-a="clubpop"]')){
+    e.preventDefault();actions.clubpop(e.target.dataset.v);
+  }
+});
 
 async function createT(name,from){
   const id=uid();
@@ -2626,7 +2712,7 @@ async function createT(name,from){
 const lost=()=>{$('status').textContent='Could not load data. Check your internet and the Firestore rules.'};
 function openT(id){
   stops.forEach(f=>f());stops=[];
-  closeCropper();
+  closeCropper();closeClubPop();
   revokeAllOcr();
   tid=id;D.clubs={};D.matches={};D.news={};D.feedback={};newsErr=false;fbErr=false;
   managers={};myClub='';myCanEdit=false;draft=null;
