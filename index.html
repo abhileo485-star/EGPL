@@ -233,7 +233,9 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .img-ov{position:fixed;inset:0;z-index:20;background:rgba(4,7,18,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px}
 .img-ov img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain;border-radius:10px}
 .ptable tr.t-click{cursor:pointer}
+.ptable tr.t-click td{transition:filter .14s ease}
 .ptable tr.t-click:hover td{filter:brightness(1.08)}
+.ptable tr.t-click:active td{filter:brightness(1.16)}
 .ptable tr.t-click:focus-visible{outline:2px solid var(--acc-ink);outline-offset:-2px}
 .cm-row{display:flex;align-items:center;gap:5px;width:100%;background:none;border:0;border-radius:8px;padding:8px 2px;font-weight:400;text-align:left;color:var(--ink)}
 .cm-row+.cm-row{border-top:1px solid var(--line-soft)}
@@ -246,12 +248,28 @@ button.cm-row:hover{background:var(--surface-2)}
 .cm-side span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cm-sc{display:inline-block;padding:2px 6px;border-radius:6px;font:800 13px/1.15 var(--head);background:var(--acc);color:var(--on);white-space:nowrap;font-variant-numeric:tabular-nums}
 .cm-vs{display:inline-block;padding:2px 6px;border-radius:6px;font:700 12px/1.15 var(--head);background:var(--surface);color:var(--mut);white-space:nowrap}
-.cpop-ov{position:fixed;inset:0;z-index:18;background:rgba(4,7,18,.82);display:flex;align-items:center;justify-content:center;padding:14px}
-.cpop-dlg{position:relative;overflow:hidden;background:var(--card);border:1px solid color-mix(in srgb,var(--c1,#3b82f6) 45%,var(--line));border-radius:18px;width:100%;max-width:440px;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.cpop-ov{position:fixed;inset:0;z-index:18;background:rgba(4,7,18,.78);display:flex;align-items:center;justify-content:center;padding:14px;opacity:0;backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);transition:opacity .36s ease,backdrop-filter .38s ease,-webkit-backdrop-filter .38s ease}
+.cpop-ov.is-open{opacity:1;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.cpop-ov.is-closing{opacity:0;backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px);pointer-events:none;transition-duration:.28s}
+.cpop-dlg{position:relative;overflow:hidden;background:var(--card);border:1px solid color-mix(in srgb,var(--c1,#3b82f6) 45%,var(--line));border-radius:18px;width:100%;max-width:440px;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.55);opacity:0;transform:translateY(22px) scale(.92);will-change:transform,opacity;transition:transform .48s cubic-bezier(.22,1.08,.36,1),opacity .34s ease}
+.cpop-ov.is-open .cpop-dlg{opacity:1;transform:translateY(0) scale(1)}
+.cpop-ov.is-closing .cpop-dlg{opacity:0;transform:translateY(14px) scale(.95);transition:transform .28s cubic-bezier(.4,0,1,1),opacity .24s ease}
 .cpop-dlg:before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--c1,#3b82f6),var(--c2,#22c55e))}
 .cpop-hdr{display:flex;align-items:center;gap:10px;padding:14px 14px 10px;border-bottom:1px solid var(--line-soft)}
 .cpop-body{padding:10px 14px;overflow-y:auto;flex:1;min-height:0}
 .cpop-ftr{padding:10px 14px;border-top:1px solid var(--line-soft)}
+@keyframes cpopRowIn{from{opacity:0;transform:translateY(8px)}to{transform:translateY(0)}}
+.cpop-ov.is-open .cpop-body .cm-row{animation:cpopRowIn .38s cubic-bezier(.22,1,.36,1) backwards}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(1){animation-delay:.1s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(2){animation-delay:.15s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(3){animation-delay:.2s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(4){animation-delay:.25s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(5){animation-delay:.3s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(6){animation-delay:.35s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(7){animation-delay:.4s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(8){animation-delay:.45s}
+.cpop-ov.is-open .cpop-body .cm-row:nth-child(n+9){animation-delay:.5s}
+@media (prefers-reduced-motion:reduce){.ptable tr.t-click td,.cpop-ov,.cpop-dlg{transition:none!important}.cpop-ov.is-open .cpop-body .cm-row{animation:none!important}}
 #note{position:fixed;left:12px;right:12px;bottom:80px;z-index:3;max-width:500px;margin:auto;background:var(--acc);color:var(--on);font-weight:600;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none}
 [hidden]{display:none!important}
 </style>
@@ -864,20 +882,35 @@ function clubMatchesHtml(cid){
   };
   return [...completed.map(rowHtml),...upcoming.map(rowHtml)].join('');
 }
-function closeClubPop(){
-  const el=$('club-modal');if(el){el.hidden=true;el.innerHTML=''}
+let clubPopTimer=null;
+function closeClubPop(instant=false){
+  const el=$('club-modal');if(!el)return;
+  clearTimeout(clubPopTimer);clubPopTimer=null;
+  const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if(instant||reduce||el.hidden){
+    el.classList.remove('is-open','is-closing');el.hidden=true;el.innerHTML='';return;
+  }
+  if(el.classList.contains('is-closing'))return;
+  el.classList.remove('is-open');el.classList.add('is-closing');
+  clubPopTimer=setTimeout(()=>{
+    clubPopTimer=null;el.classList.remove('is-closing');el.hidden=true;el.innerHTML='';
+  },300);
 }
 function openClubPop(cid){
   const c=D.clubs[cid];if(!c)return;
+  clearTimeout(clubPopTimer);clubPopTimer=null;
   const [c1,c2]=getClubColors(cid),tb=table().find(r=>r.id===cid);
   const rec=tb?`${tb.p}P · ${tb.w}W ${tb.d}D ${tb.l}L · GD ${tb.gf-tb.ga>=0?'+':''}${tb.gf-tb.ga} · ${tb.pts} pts`:'';
   const el=$('club-modal');
+  el.classList.remove('is-open','is-closing');
   el.innerHTML=`<div class="cpop-dlg" style="--c1:${c1};--c2:${c2}">
     <div class="cpop-hdr">${logoEl(cid,34)}<div class="grow" style="min-width:0"><div style="font:800 18px/1.1 var(--head);text-transform:uppercase;overflow-wrap:anywhere">${esc(c.name)}</div>${rec?`<div class="mut" style="margin-top:2px">${rec}</div>`:''}</div><button type="button" class="sm" data-a="closeclubpop" aria-label="Close popup">✕</button></div>
     <div class="cpop-body">${clubMatchesHtml(cid)}</div>
     <div class="cpop-ftr"><button type="button" class="pri" style="width:100%" data-a="vclub" data-v="${esc(cid)}">Open ${esc(c.name)} stats &amp; squad ›</button></div>
   </div>`;
   el.hidden=false;
+  void el.offsetWidth;
+  el.classList.add('is-open');
 }
 
 /* eFootball match stats screenshot OCR parser */
@@ -2115,7 +2148,7 @@ const actions={
     if(!Object.keys(l).length)delete draft.lines[side][p];
   },
   tab(v){
-    closeCropper();closeClubPop();revokeAllOcr();
+    closeCropper();closeClubPop(true);revokeAllOcr();
     S.tab=v==='players'?'clubs':v==='media'?'news':v;
     draft=null;S.ep=null;S.fxPlan=null;S.vmid='';
     if(S.tab!=='newswrite'){S.nedit=null;S.nDraftImg='';S.nDraftMeta=''}
@@ -2151,7 +2184,7 @@ const actions={
     o.rows=[];o.applied=true;o.appliedCount=picked.length;o.err='';
     note(`Applied ${picked.length} rating${picked.length===1?'':'s'} for ${cname(D.matches[draft.id][side])}. Review below and tap Save result.`);
   },
-  mview(id){closeClubPop();S.vmid=id;S.tab='mview';scrollTo(0,0)},
+  mview(id){closeClubPop(true);S.vmid=id;S.tab='mview';scrollTo(0,0)},
   clubpop(id){openClubPop(id);return false},
   closeclubpop(){closeClubPop();return false},
   async setkeymatch(id){
@@ -2188,7 +2221,7 @@ const actions={
     try{await db.doc(root()+'managers/'+email).set(next);managers[email]=next;note(next.canEdit?'Player editing enabled for '+email:'Player editing locked for '+email)}
     catch{note('Could not update manager access');return false}
   },
-  vclub(id){closeClubPop();S.vclub=id;S.pclub=id;S.ep=null;S.tab='club';scrollTo(0,0)},
+  vclub(id){closeClubPop(true);S.vclub=id;S.pclub=id;S.ep=null;S.tab='club';scrollTo(0,0)},
   squad(id){actions.vclub(id)},
   mclub(id){closeCropper();S.mclub=id;resetPendingPhoto();S.tab='logos';scrollTo(0,0)},
   editp(id,b){
@@ -2265,7 +2298,7 @@ const actions={
   },
   async addm(){const home=$('nh').value,away=$('na').value,round=Math.max(1,parseInt($('nr').value)||1);if(home===away)return note('Pick two different clubs');S.fxPlan=null;await save('matches',uid(),{round,home,away,played:false})},
   edit(id){
-    closeClubPop();revokeAllOcr();const m=D.matches[id],shot=safeImg(m.statsImg);
+    closeClubPop(true);revokeAllOcr();const m=D.matches[id],shot=safeImg(m.statsImg);
     const tsClone=JSON.parse(JSON.stringify({home:m.teamStats?.home||{},away:m.teamStats?.away||{}}));
     draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null},statsImg:shot,statsMeta:shot?'Current screenshot attached':'',teamStats:tsClone,tsBusy:false,tsStatus:''};
     S.tab='match';scrollTo(0,0);
@@ -2703,7 +2736,7 @@ async function createT(name,from){
 const lost=()=>{$('status').textContent='Could not load data. Check your internet and the Firestore rules.'};
 function openT(id){
   stops.forEach(f=>f());stops=[];
-  closeCropper();closeClubPop();
+  closeCropper();closeClubPop(true);
   revokeAllOcr();
   tid=id;D.clubs={};D.matches={};D.news={};D.feedback={};newsErr=false;fbErr=false;
   managers={};myClub='';myCanEdit=false;draft=null;
