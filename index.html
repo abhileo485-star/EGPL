@@ -239,7 +239,6 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .cm-row+.cm-row{border-top:1px solid var(--line-soft)}
 button.cm-row:hover{background:var(--surface-2)}
 .cm-row.up{opacity:.82}
-.cm-pad{width:18px;flex-shrink:0}
 .cm-mid{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:5px;flex:1;min-width:0;align-items:center}
 .cm-side{display:flex;align-items:center;gap:4px;min-width:0;font-size:12px;font-weight:600}
 .cm-side.h{justify-content:flex-end;text-align:right}
@@ -854,18 +853,16 @@ function clubMatches(cid){
 function clubMatchesHtml(cid){
   const {completed,upcoming}=clubMatches(cid);
   if(!completed.length&&!upcoming.length)return '<div class="mut">No matches scheduled yet.</div>';
-  const rowHtml=(m,idx)=>{
-    const isHome=m.home===cid,f=m.score?.[isHome?'home':'away']??0,g=m.score?.[isHome?'away':'home']??0;
-    const res=f>g?'W':f===g?'D':'L';
+  const rowHtml=m=>{
     const mid=`<span class="cm-mid"><span class="cm-side h"><span>${esc(cname(m.home))}</span>${logoEl(m.home,18)}</span><span class="${m.played?'cm-sc':'cm-vs'}">${m.played?`${esc(m.score.home)} – ${esc(m.score.away)}`:'vs'}</span><span class="cm-side a">${logoEl(m.away,18)}<span>${esc(cname(m.away))}</span></span></span>`;
     if(m.played){
-      return `<button type="button" class="cm-row" data-a="mview" data-v="${esc(m.id)}">${formIcon(res,idx===completed.length-1)}${mid}<span class="chev" style="font-size:16px">›</span></button>`;
+      return `<button type="button" class="cm-row" data-a="mview" data-v="${esc(m.id)}">${mid}<span class="chev" style="font-size:16px">›</span></button>`;
     }
     return isAdmin
-      ?`<button type="button" class="cm-row up" data-a="edit" data-v="${esc(m.id)}"><span class="cm-pad" aria-hidden="true"></span>${mid}<span class="chev" style="font-size:16px">›</span></button>`
-      :`<div class="cm-row up"><span class="cm-pad" aria-hidden="true"></span>${mid}</div>`;
+      ?`<button type="button" class="cm-row up" data-a="edit" data-v="${esc(m.id)}">${mid}<span class="chev" style="font-size:16px">›</span></button>`
+      :`<div class="cm-row up">${mid}</div>`;
   };
-  return [...completed.map((m,i)=>rowHtml(m,i)),...upcoming.map((m,i)=>rowHtml(m,i))].join('');
+  return [...completed.map(rowHtml),...upcoming.map(rowHtml)].join('');
 }
 function closeClubPop(){
   const el=$('club-modal');if(el){el.hidden=true;el.innerHTML=''}
