@@ -110,6 +110,13 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .dot{width:10px;height:10px;border-radius:3px;display:inline-block;flex-shrink:0}
 .dot.semi{background:var(--q-semi)}.dot.play{background:var(--q-play)}.dot.elim{background:var(--q-elim)}
+.form-row{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:2px 4px}
+.fm{--fc:#6f7680;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--fc);color:#fff;flex-shrink:0}
+.fm svg{width:11px;height:11px;display:block}
+.fm.w{--fc:#1fa849}
+.fm.d{--fc:#757c86}
+.fm.l{--fc:#e53935}
+.fm.last{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--fc)}
 .av,.logo{display:inline-grid;place-items:center;flex-shrink:0;vertical-align:middle;user-select:none}
 .av{border-radius:50%;object-fit:cover;object-position:center;background:transparent;border:0;padding:0}
 .logo{border-radius:0;object-fit:contain;background:transparent;border:0;padding:0}
@@ -634,16 +641,30 @@ function playerStats(){
   return Object.values(out).map(s=>({...s,rating:s.rn?s.rs/s.rn:null})).filter(s=>s.apps||!s.gone);
 }
 function table(){
-  const t={};for(const c of clubs())t[c.id]={id:c.id,name:c.name,p:0,w:0,d:0,l:0,gf:0,ga:0,pts:0};
+  const t={};for(const c of clubs())t[c.id]={id:c.id,name:c.name,p:0,w:0,d:0,l:0,gf:0,ga:0,pts:0,form:[]};
   for(const m of matches()){
     if(!m.played)continue;
     for(const [a,b] of [['home','away'],['away','home']]){
       const r=t[m[a]];if(!r)continue;const f=m.score[a],g=m.score[b];
       r.p++;r.gf+=f;r.ga+=g;
-      if(f>g){r.w++;r.pts+=3}else if(f===g){r.d++;r.pts++}else r.l++;
+      if(f>g){r.w++;r.pts+=3;r.form.push('W')}else if(f===g){r.d++;r.pts++;r.form.push('D')}else{r.l++;r.form.push('L')}
     }
   }
   return Object.values(t).sort((a,b)=>b.pts-a.pts||(b.gf-b.ga)-(a.gf-a.ga)||b.gf-a.gf||a.name.localeCompare(b.name));
+}
+function formIcon(res,isLast=false){
+  const cls=res==='W'?'w':res==='D'?'d':'l',lbl=res==='W'?'Win':res==='D'?'Draw':'Loss';
+  const svg=res==='W'
+    ?'<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3L4.9 8.7l4.6-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    :res==='D'
+      ?'<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.1 6h5.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'
+      :'<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.4 3.4l5.2 5.2M8.6 3.4L3.4 8.6" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg>';
+  return `<span class="fm ${cls}${isLast?' last':''}" title="${lbl}" role="img" aria-label="${lbl}">${svg}</span>`;
+}
+function formStrip(list){
+  const last=(list||[]).slice(-3);
+  if(!last.length)return '<span class="mut">–</span>';
+  return `<span class="form-row">${last.map((r,i)=>formIcon(r,i===last.length-1)).join('')}</span>`;
 }
 
 function roundRobin(ids,legs){
@@ -1268,11 +1289,12 @@ match(){
 table(){
   const rows=table();if(!rows.length)return '<div class="card">Add clubs to see the points table.</div>';
   const elimLabel=rows.length>9?'7th+':rows.length>7?`7th–${rows.length}th`:'7th–9th';
-  return `<h2>Points table</h2><div class="card"><div class="scroll"><table class="ptable"><tr><th class="n">Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th></tr>${rows.map((r,i)=>{
+  return `<h2>Points table</h2><div class="card"><div class="scroll"><table class="ptable"><tr><th class="n">Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Last 3</th></tr>${rows.map((r,i)=>{
     const q=i<2?'q-semi':i<6?'q-play':'q-elim',z=(i===2||i===6)?' q-zone':'';
-    return `<tr class="${q}${z}"><td class="n"><div class="club-cell"><span class="pos">${i+1}</span>${logoEl(r.id,22)}<span>${esc(r.name)}</span></div></td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gf-r.ga}</td><td><b>${r.pts}</b></td></tr>`;
+    return `<tr class="${q}${z}"><td class="n"><div class="club-cell"><span class="pos">${i+1}</span>${logoEl(r.id,22)}<span>${esc(r.name)}</span></div></td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gf-r.ga}</td><td><b>${r.pts}</b></td><td>${formStrip(r.form)}</td></tr>`;
   }).join('')}</table></div>
-  <div class="legend"><span><i class="dot semi"></i>1st–2nd · Direct Semi-Finals</span><span><i class="dot play"></i>3rd–6th · Playoff Round</span><span><i class="dot elim"></i>${elimLabel} · Eliminated</span></div></div>`;
+  <div class="legend"><span><i class="dot semi"></i>1st–2nd · Direct Semi-Finals</span><span><i class="dot play"></i>3rd–6th · Playoff Round</span><span><i class="dot elim"></i>${elimLabel} · Eliminated</span></div>
+  <div class="legend" style="margin-top:8px;padding-top:8px"><span>${formIcon('W')}Win</span><span>${formIcon('D')}Draw</span><span>${formIcon('L')}Loss</span><span>(Ringed = latest match)</span></div></div>`;
 },
 stats(){
   const all=playerStats().filter(s=>S.club==='all'||s.club===S.club);
@@ -1296,8 +1318,8 @@ settings(){
   const tBtn=(k,label)=>`<button type="button" data-a="settheme" data-v="${k}" aria-pressed="${S.theme===k}">${label}</button>`;
   let h=`<h2>Settings</h2>`;
   if(tid){
-    h+=`<button class="set-item" data-a="tab" data-v="clubs"><span class="set-ico">🛡️</span><div class="grow"><b>Clubs</b><div class="mut">Participating clubs, player stats &amp; squads</div></div><span class="chev">›</span></button>
-    <button class="set-item" data-a="tab" data-v="logos"><span class="set-ico">🖼️</span><div class="grow"><b>Logos/Pics</b>${!isAdmin?' <span class="badge">Admin only</span>':''}<div class="mut">Upload club crests &amp; player pictures</div></div><span class="chev">›</span></button>`;
+    h+=`<button class="set-item" data-a="tab" data-v="clubs"><span class="set-ico">🛡️</span><div class="grow"><b>Clubs</b><div class="mut">Participating clubs, player stats &amp; squads</div></div><span class="chev">›</span></button>`;
+    if(isAdmin)h+=`<button class="set-item" data-a="tab" data-v="logos"><span class="set-ico">🖼️</span><div class="grow"><b>Logos/Pics</b><div class="mut">Upload club crests &amp; player pictures</div></div><span class="chev">›</span></button>`;
   }
   h+=`<div class="card">
     <div class="row"><span class="set-ico">🎨</span><div class="grow"><b>Web Theme</b><div class="mut">${tNote}</div></div></div>
@@ -1353,7 +1375,7 @@ club(){
       const editing=S.ep&&S.ep.club===cid&&S.ep.id===p.id;
       return `<div class="pl-item">${editing
         ?`<form class="row" data-f="editp">${avatarEl(cid,p,30)}<input id="epn" data-pid="${esc(p.id)}" class="grow" maxlength="40" aria-label="Edit player name" value="${esc(p.name)}" autocomplete="off"><button class="pri sm">Save</button><button type="button" class="sm" data-a="editp" data-v="">Cancel</button></form>`
-        :`<div class="row"><div class="who grow">${avatarEl(cid,p,30)}<span style="overflow-wrap:anywhere">${i+1}. ${esc(p.name)}</span></div><button class="sm" aria-label="Edit ${esc(p.name)}" data-a="editp" data-v="${ecid}" data-p="${esc(p.id)}">✏️ Edit</button><button class="sm" data-a="gk" data-v="${ecid}" data-p="${esc(p.id)}">${p.gk?'🧤 GK':'Outfield'}</button><button class="del sm" aria-label="Remove ${esc(p.name)}" data-a="delp" data-v="${ecid}" data-p="${esc(p.id)}">✕</button></div>`}</div>`;
+        :`<div class="row"><div class="who grow">${avatarEl(cid,p,30)}<span style="overflow-wrap:anywhere">${i+1}. ${esc(p.name)}</span></div><button class="sm" aria-label="Edit ${esc(p.name)}" data-a="editp" data-v="${ecid}" data-p="${esc(p.id)}">✏️ Edit</button><button class="sm" data-a="gk" data-v="${ecid}" data-p="${esc(p.id)}">${p.gk?'🧤 GK':'Outfield'}</button><button class="del sm" aria-label="Delete ${esc(p.name)}" data-a="delp" data-v="${ecid}" data-p="${esc(p.id)}">🗑️ Delete</button></div>`}</div>`;
     }).join('')||'<div class="mut" style="margin-top:8px">No players yet.</div>'}</div>`;
   }
   return h;
@@ -1819,7 +1841,12 @@ const actions={
   },
   async delp(id,b){
     if(!canEditClub(id)){note('Editing is locked for this club');return false}
-    if(!armed(b))return false;const c=D.clubs[id];await save('clubs',id,{...c,players:c.players.map(p=>p.id===b.dataset.p?{...p,gone:true}:p)});
+    if(!armed(b))return false;
+    const c=D.clubs[id],pid=b.dataset.p,p=(c.players||[]).find(x=>x.id===pid);
+    if(await save('clubs',id,{...c,players:c.players.map(x=>x.id===pid?{...x,gone:true}:x)})){
+      if(S.ep&&S.ep.club===id&&S.ep.id===pid)S.ep=null;
+      note((p?p.name:'Player')+' removed from '+c.name);
+    }
   },
   newsfilter(v){S.newsFilter=v||'all'},
   newsnew(){
