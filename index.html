@@ -199,6 +199,9 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .mstat tr+tr td{border-top:1px solid var(--line-soft)}
 .mstat th:last-child,.mstat td:last-child{text-align:right}
 .gk-block+.gk-block{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.stats-shot{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block;cursor:zoom-in;background:var(--surface-2)}
+.img-ov{position:fixed;inset:0;z-index:20;background:rgba(4,7,18,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px}
+.img-ov img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain;border-radius:10px}
 #note{position:fixed;left:12px;right:12px;bottom:80px;z-index:3;max-width:500px;margin:auto;background:var(--acc);color:var(--on);font-weight:600;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none}
 [hidden]{display:none!important}
 </style>
@@ -211,6 +214,7 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 <main id="main"></main>
 <nav id="nav"></nav>
 <div id="crop-modal" class="crop-ov" role="dialog" aria-modal="true" aria-labelledby="crop-title" hidden></div>
+<div id="img-modal" class="img-ov" role="dialog" aria-modal="true" aria-label="Match stats screenshot zoom" hidden><button type="button" class="sm" data-a="closeimg" style="align-self:flex-end">✕ Close</button><img id="img-modal-pic" alt="Match stats screenshot"></div>
 <div id="note" role="status" hidden></div>
 <script>
 /* ===== FILL THESE IN (see SETUP.md) ===== */
@@ -1283,6 +1287,7 @@ match(){
   <h2>Score · Matchday ${esc(m.round)}</h2><div class="card"><div class="fx">${teamTag(m.home,24)}<span class="row" style="flex-wrap:nowrap"><input class="score" type="number" min="0" inputmode="numeric" aria-label="Home score" data-sc="home" value="${esc(draft.score.home)}">–<input class="score" type="number" min="0" inputmode="numeric" aria-label="Away score" data-sc="away" value="${esc(draft.score.away)}"></span>${teamTag(m.away,24,true)}</div></div>
   ${two('⚽ Goal scorers',counter('g','Scorer'))}${two('🅰️ Assists',counter('a','Assist'))}
   <h2>📸 Scan ratings from screenshots</h2><div class="card"><div class="mut" style="margin-bottom:8px">Upload separate Home and Away player-rating screenshots. The scanner reads ratings privately in your browser — tap <b>Apply</b>, then <b>Save result</b> to update tournament stats.</div>${ocrCard('home')}${ocrCard('away')}</div>
+  <h2>📊 Match stats screenshot</h2><div class="card"><div class="mut" style="margin-bottom:8px">Upload the match statistics screenshot (possession, shots, passes, etc.). Users can view and zoom it inside <b>Match details</b>.</div><div class="row"><label class="file-btn">${draft.statsImg?'Change screenshot':'Upload screenshot'}<input type="file" id="mstatsimg" accept="image/*"></label>${draft.statsImg?`<button type="button" class="del sm" data-a="mstatsrm">Remove</button>`:''}<span class="mut" id="mstats-meta">${esc(draft.statsMeta||(draft.statsImg?'Screenshot attached':'Up to 1280px crisp WebP/JPEG'))}</span></div>${draft.statsImg?`<img class="stats-shot" style="margin-top:10px" src="${safeImg(draft.statsImg)}" alt="Match stats screenshot preview" data-a="zoommstats">`:''}</div>
   ${two('🧤 Goalkeepers',keeper)}${two('⭐ Player ratings',ratings)}${two('🟨 Yellow cards',counter('y','Yellow'))}${two('🟥 Red cards',counter('rc','Red'))}
   <div class="row"><button class="pri grow" data-a="savem">Save result</button>${m.played?'<button class="del" data-a="clear">Clear result</button>':''}</div>`;
 },
@@ -1605,10 +1610,12 @@ mview(){
     section('🟨 Yellow cards',(p,l,c)=>l?.y>0?item(c,p,l.y>1?'×'+l.y:'1'):''),
     section('🟥 Red cards',(p,l,c)=>l?.rc>0?item(c,p,l.rc>1?'×'+l.rc:'1'):''),
   ].join('');
+  const shot=safeImg(m.statsImg);
+  const shotSec=shot?`<h2>📊 Match stats screenshot</h2><div class="card"><img class="stats-shot" src="${shot}" alt="Match statistics screenshot" data-a="zoommstats"><div class="mut" style="text-align:center;margin-top:6px">Tap image to view full size</div></div>`:'';
   return `<button data-a="tab" data-v="fixtures">← Back</button>
   <h2>Matchday ${esc(m.round)} · Match details</h2>
   <div class="card"><div class="fx">${teamTag(m.home,24)}<span><b>${esc(m.score.home)} – ${esc(m.score.away)}</b></span>${teamTag(m.away,24,true)}</div></div>
-  ${body||'<div class="card mut">No player stats recorded for this match.</div>'}
+  ${shotSec}${body||(!shot?'<div class="card mut">No player stats recorded for this match.</div>':'')}
   ${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(S.vmid)}">Edit result &amp; stats</button>`:''}`;
 }};
 
@@ -1902,7 +1909,18 @@ const actions={
     if(ok)note(`Created ${entries.length} matches`);else b.disabled=false;
   },
   async addm(){const home=$('nh').value,away=$('na').value,round=Math.max(1,parseInt($('nr').value)||1);if(home===away)return note('Pick two different clubs');S.fxPlan=null;await save('matches',uid(),{round,home,away,played:false})},
-  edit(id){revokeAllOcr();const m=D.matches[id];draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null}};S.tab='match';scrollTo(0,0)},
+  edit(id){
+    revokeAllOcr();const m=D.matches[id],shot=safeImg(m.statsImg);
+    draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null},statsImg:shot,statsMeta:shot?'Current screenshot attached':''};
+    S.tab='match';scrollTo(0,0);
+  },
+  mstatsrm(){if(!isAdmin||!draft)return false;draft.statsImg='';draft.statsMeta='';if($('mstatsimg'))$('mstatsimg').value=''},
+  zoommstats(){
+    const src=S.tab==='match'?safeImg(draft?.statsImg):safeImg(D.matches[S.vmid]?.statsImg);
+    if(!src)return false;
+    $('img-modal-pic').src=src;$('img-modal').hidden=false;return false;
+  },
+  closeimg(){$('img-modal').hidden=true;$('img-modal-pic').removeAttribute('src');return false},
   async savem(_,b){
     const m=D.matches[draft.id],score={},lines={home:{},away:{}},missing=[];
     for(const side of ['home','away']){
@@ -1925,10 +1943,13 @@ const actions={
       if(goals<score[side])missing.push(cname(m[side])+' scorer');
       if(!keeper)missing.push(cname(m[side])+' keeper stats');
     }
-    const sig=JSON.stringify([score,lines]);
+    const shot=safeImg(draft.statsImg);
+    const sig=JSON.stringify([score,lines,Boolean(shot)]);
     if(missing.length&&draft.warned!==sig){draft.warned=sig;note('Missing: '+missing.join(', ')+'. Tap Save again to save anyway.');return false}
     b.disabled=true;
-    if(await save('matches',draft.id,{round:m.round,home:m.home,away:m.away,played:true,score,lines})){actions.tab('fixtures');note('Saved. Table and stats updated.')}else{b.disabled=false;return false}
+    const payload={round:m.round,home:m.home,away:m.away,played:true,score,lines};
+    if(shot)payload.statsImg=shot;
+    if(await save('matches',draft.id,payload)){actions.tab('fixtures');note('Saved. Table and stats updated.')}else{b.disabled=false;return false}
   },
   async clear(_,b){if(!armed(b))return false;const m=D.matches[draft.id];if(await save('matches',draft.id,{round:m.round,home:m.home,away:m.away,played:false}))actions.tab('fixtures')},
   async csv(){
@@ -2225,6 +2246,20 @@ document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='pg')S.pgk=t.checked;
   if(t.id==='fc'){S.club=t.value;render()}
+  if(t.id==='mstatsimg'&&isAdmin&&draft&&t.files[0]){
+    const file=t.files[0];t.value='';
+    if(!file.type.startsWith('image/'))return note('Pick an image screenshot');
+    const meta=$('mstats-meta');if(meta)meta.textContent='Optimizing HD screenshot…';
+    try{
+      const res=await compressNewsImage(file);
+      draft.statsImg=res.url;
+      draft.statsMeta=`${res.w}×${res.h} · ~${res.kb} KB`;
+      render();
+    }catch(err){
+      if(meta)meta.textContent='Could not load image';
+      note(err.message||'Could not process screenshot');
+    }
+  }
   if(t.id==='nimg'&&t.files[0]){
     const file=t.files[0];t.value='';
     if(!file.type.startsWith('image/'))return note('Pick an image file');
@@ -2240,6 +2275,8 @@ document.addEventListener('change',async e=>{
     }
   }
 });
+document.addEventListener('click',e=>{if(e.target.id==='img-modal')actions.closeimg()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('img-modal').hidden)actions.closeimg()});
 
 async function createT(name,from){
   const id=uid();
