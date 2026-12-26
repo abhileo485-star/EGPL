@@ -91,6 +91,14 @@ nav button[aria-current=true]{color:var(--acc-ink);background:var(--nav-act)}
 .fx>.team .logo.ini{font-size:14px!important}
 .fx>.team .tlabel{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;line-height:1.15}
 .fx span b{display:inline-block;background:var(--acc);color:var(--on);border-radius:8px;padding:4px 12px;font-size:22px;white-space:nowrap}
+button.team.t-link{background:none;border:0;padding:4px 2px;border-radius:10px;color:var(--ink);font-family:inherit;cursor:pointer;transition:transform .14s ease,background .14s ease}
+button.team.t-link:hover{background:var(--surface-2)}
+button.team.t-link:active{transform:scale(.96);background:var(--surface-2)}
+button.team.t-link:focus-visible{outline:2px solid var(--acc-ink);outline-offset:2px}
+button.club.t-link{background:none;border:0;padding:2px 4px;margin:-2px -4px 6px;border-radius:8px;text-align:left;cursor:pointer;transition:background .14s ease;max-width:100%}
+button.club.t-link span{min-width:0;overflow-wrap:anywhere}
+button.club.t-link:hover,button.club.t-link:active{background:var(--surface-2)}
+button.club.t-link:focus-visible{outline:2px solid var(--acc-ink);outline-offset:2px}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px 5px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:middle}
@@ -269,7 +277,7 @@ button.cm-row:hover{background:var(--surface-2)}
 .cpop-ov.is-open .cpop-body .cm-row:nth-child(7){animation-delay:.4s}
 .cpop-ov.is-open .cpop-body .cm-row:nth-child(8){animation-delay:.45s}
 .cpop-ov.is-open .cpop-body .cm-row:nth-child(n+9){animation-delay:.5s}
-@media (prefers-reduced-motion:reduce){.ptable tr.t-click td,.cpop-ov,.cpop-dlg{transition:none!important}.cpop-ov.is-open .cpop-body .cm-row{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.ptable tr.t-click td,.cpop-ov,.cpop-dlg,button.team.t-link,button.club.t-link{transition:none!important}.cpop-ov.is-open .cpop-body .cm-row{animation:none!important}}
 #note{position:fixed;left:12px;right:12px;bottom:80px;z-index:3;max-width:500px;margin:auto;background:var(--acc);color:var(--on);font-weight:600;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none}
 [hidden]{display:none!important}
 </style>
@@ -314,7 +322,11 @@ const docBytes=obj=>new TextEncoder().encode(JSON.stringify(obj)).length;
 const CLUB_BYTE_LIMIT=921600;
 const logoEl=(cid,sz=22)=>{const u=clubLogo(cid),n=cname(cid);return u?`<img class="logo" src="${u}" alt="${esc(n)}" width="${sz}" height="${sz}" style="width:${sz}px;height:${sz}px">`:`<span class="logo ini" aria-hidden="true" style="width:${sz}px;height:${sz}px;font-size:${Math.max(8,Math.round(sz*.42))}px">${esc(initials(n))}</span>`};
 const avatarEl=(cid,p,sz=32)=>{const u=typeof p==='string'?safeImg(p):playerPhoto(cid,p),n=typeof p==='string'?'':(p?.name||'?');return u?`<img class="av" src="${u}" alt="${esc(n)}" width="${sz}" height="${sz}" style="width:${sz}px;height:${sz}px">`:`<span class="av ini" aria-hidden="true" style="width:${sz}px;height:${sz}px;font-size:${Math.max(9,Math.round(sz*.38))}px">${esc(initials(n))}</span>`};
-const teamTag=(cid,sz=20,flip=false)=>`<span class="team">${flip?`${logoEl(cid,sz)}<span class="tlabel">${esc(cname(cid))}</span>`:`<span class="tlabel">${esc(cname(cid))}</span>${logoEl(cid,sz)}`}</span>`;
+const teamTag=(cid,sz=20,flip=false,link=false)=>{
+  const inner=flip?`${logoEl(cid,sz)}<span class="tlabel">${esc(cname(cid))}</span>`:`<span class="tlabel">${esc(cname(cid))}</span>${logoEl(cid,sz)}`;
+  return link&&D.clubs[cid]?`<button type="button" class="team t-link" data-a="vclub" data-v="${esc(cid)}" aria-label="View ${esc(cname(cid))} dashboard">${inner}</button>`:`<span class="team">${inner}</span>`;
+};
+const clubBtn=(cid,sz=18)=>D.clubs[cid]?`<button type="button" class="club t-link" data-a="vclub" data-v="${esc(cid)}" aria-label="View ${esc(cname(cid))} dashboard">${logoEl(cid,sz)}<span>${esc(cname(cid))}</span></button>`:`<div class="club">${logoEl(cid,sz)}<span>${esc(cname(cid))}</span></div>`;
 
 /* Theme engine: Light, Dark, or System default */
 const sysDark=window.matchMedia?window.matchMedia('(prefers-color-scheme: dark)'):null;
@@ -1531,9 +1543,9 @@ home(){
   const kmOpts=[...done].sort((a,b)=>(b.round-a.round)||b.id.localeCompare(a.id)).map(m=>`<option value="${esc(m.id)}"${m.id===km?.id?' selected':''}>MD ${esc(m.round)} · ${esc(cname(m.home))} ${esc(m.score.home)}–${esc(m.score.away)} ${esc(cname(m.away))}</option>`).join('');
   const keyPicker=(isAdmin&&done.length)?`<div style="border-top:1px solid var(--line-soft);margin-top:10px;padding-top:10px"><label class="mut" style="display:block;margin-bottom:4px">Admin · Key match result on Home (1 only)</label><select id="key-match-sel" style="width:100%" aria-label="Choose key match result"><option value="">Show next match (default)</option>${kmOpts}</select></div>`:'';
   const spotlight=km
-    ?`<div class="card"><div class="row" style="margin-bottom:6px"><span class="badge ok">⭐ Key match result</span><span class="mut">Matchday ${esc(km.round)}</span><span class="spacer"></span>${isAdmin?`<button type="button" class="sm" data-a="setkeymatch" data-v="">Clear</button>`:''}</div><div class="fx">${teamTag(km.home,24)}<span><b>${esc(km.score.home)} – ${esc(km.score.away)}</b></span>${teamTag(km.away,24,true)}</div>${summary(km)}<button style="width:100%" data-a="mview" data-v="${esc(km.id)}">View match details</button>${keyPicker}</div>`
+    ?`<div class="card"><div class="row" style="margin-bottom:6px"><span class="badge ok">⭐ Key match result</span><span class="mut">Matchday ${esc(km.round)}</span><span class="spacer"></span>${isAdmin?`<button type="button" class="sm" data-a="setkeymatch" data-v="">Clear</button>`:''}</div><div class="fx">${teamTag(km.home,24,false,true)}<span><b>${esc(km.score.home)} – ${esc(km.score.away)}</b></span>${teamTag(km.away,24,true,true)}</div>${summary(km)}<button style="width:100%" data-a="mview" data-v="${esc(km.id)}">View match details</button>${keyPicker}</div>`
     :next
-      ?`<div class="card"><div class="mut">Next match · Matchday ${esc(next.round)}</div><div class="fx">${teamTag(next.home,24)}<span>vs</span>${teamTag(next.away,24,true)}</div>${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(next.id)}">Enter result</button>`:''}${keyPicker}</div>`
+      ?`<div class="card"><div class="mut">Next match · Matchday ${esc(next.round)}</div><div class="fx">${teamTag(next.home,24,false,true)}<span>vs</span>${teamTag(next.away,24,true,true)}</div>${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(next.id)}">Enter result</button>`:''}${keyPicker}</div>`
       :keyPicker?`<div class="card">${keyPicker.replace('border-top:1px solid var(--line-soft);margin-top:10px;padding-top:10px','')}</div>`:'';
   return `<div class="hero"><div>Welcome to the</div><h2>MATCHDAY<br>HUB</h2><p>Fixtures, results and player stats in one place.</p><button class="pri" data-a="tab" data-v="${isAdmin&&cs.length<2?'clubs':'fixtures'}">${isAdmin&&cs.length<2?'Set up clubs':isAdmin&&!ms.length?'Make fixtures':'Go to matches'}</button></div>
   <div class="tiles"><div class="tile"><b>${cs.length}</b>Clubs</div><div class="tile"><b>${squad}</b>Players</div><div class="tile"><b>${done.length}/${ms.length}</b>Played</div></div>
@@ -1578,7 +1590,7 @@ fixtures(){
   }
   for(const m of ms){
     if(m.round!==round){round=m.round;h+=`<div class="row"><h2 class="grow">Matchday ${esc(round)}</h2>${man?`<button class="del" data-a="delround" data-v="${esc(round)}">Delete matchday</button>`:''}</div>`}
-    h+=`<div class="card">${man?`<label class="row" style="margin-bottom:8px"><input type="checkbox" data-sel="${esc(m.id)}"${sel.has(m.id)?' checked':''}> Select match</label>`:''}<div class="fx">${teamTag(m.home,22)}<span>${m.played?`<b>${esc(m.score.home)} – ${esc(m.score.away)}</b>`:'vs'}</span>${teamTag(m.away,22,true)}</div>`;
+    h+=`<div class="card">${man?`<label class="row" style="margin-bottom:8px"><input type="checkbox" data-sel="${esc(m.id)}"${sel.has(m.id)?' checked':''}> Select match</label>`:''}<div class="fx">${teamTag(m.home,22,false,!man)}<span>${m.played?`<b>${esc(m.score.home)} – ${esc(m.score.away)}</b>`:'vs'}</span>${teamTag(m.away,22,true,!man)}</div>`;
     if(!man)h+=`${m.played?summary(m):''}${isAdmin?(m.played?`<div class="row"><button class="grow" data-a="mview" data-v="${esc(m.id)}">View stats</button><button class="grow" data-a="edit" data-v="${esc(m.id)}">Edit result &amp; stats</button></div>`:`<button style="width:100%" data-a="edit" data-v="${esc(m.id)}">Enter result &amp; stats</button>`):(m.played?`<button style="width:100%" data-a="mview" data-v="${esc(m.id)}">View match details</button>`:'')}`;
     else if(S.ed===m.id)h+=`<div class="row">Matchday <input id="er" type="number" min="1" style="width:80px" value="${esc(m.round)}"></div>${m.played?'<div class="mut">To change clubs of a played match, clear its result first.</div>':`<div class="row" style="margin-top:8px"><select id="eh" class="grow">${opts(m.home)}</select><select id="ea" class="grow">${opts(m.away)}</select></div>`}<div class="row" style="margin-top:8px"><button class="pri grow" data-a="savefx" data-v="${esc(m.id)}">Save</button><button data-a="editfx" data-v="">Cancel</button></div>`;
     else h+=`<div class="row"><button class="grow" data-a="editfx" data-v="${esc(m.id)}">Edit fixture</button><button class="del grow" data-a="delone" data-v="${esc(m.id)}">Delete</button></div>`;
@@ -1958,7 +1970,7 @@ mview(){
   const section=(title,fn)=>{
     const h=sideRows('home',fn),a=sideRows('away',fn);
     if(h==='<div class="mut">—</div>'&&a==='<div class="mut">—</div>')return '';
-    return `<h2>${title}</h2><div class="card cols">${[['home',h],['away',a]].map(([s,body])=>`<div><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${body}</div>`).join('')}</div>`;
+    return `<h2>${title}</h2><div class="card cols">${[['home',h],['away',a]].map(([s,body])=>`<div>${clubBtn(m[s],18)}${body}</div>`).join('')}</div>`;
   };
   const gkRows=s=>{
     const cid=m[s],ps=D.clubs[cid]?.players||[];
@@ -1968,7 +1980,7 @@ mview(){
     }).join('');
   };
   const gkh=gkRows('home'),gka=gkRows('away');
-  const gkSec=(gkh||gka)?`<h2>🧤 Goalkeepers</h2><div class="card">${[['home',gkh],['away',gka]].map(([s,rows])=>`<div class="gk-block"><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${rows?`<table class="mstat"><tr><th class="n">Player</th><th>Saves</th><th>Rating</th></tr>${rows}</table>`:'<div class="mut">—</div>'}</div>`).join('')}</div>`:'';
+  const gkSec=(gkh||gka)?`<h2>🧤 Goalkeepers</h2><div class="card">${[['home',gkh],['away',gka]].map(([s,rows])=>`<div class="gk-block">${clubBtn(m[s],18)}${rows?`<table class="mstat"><tr><th class="n">Player</th><th>Saves</th><th>Rating</th></tr>${rows}</table>`:'<div class="mut">—</div>'}</div>`).join('')}</div>`:'';
   const rtRows=s=>{
     const cid=m[s],ps=D.clubs[cid]?.players||[];
     return ps.filter(p=>!p.gk&&m.lines?.[s]?.[p.id]?.r!=null).map(p=>{
@@ -1977,7 +1989,7 @@ mview(){
     }).join('');
   };
   const rth=rtRows('home'),rta=rtRows('away');
-  const rtSec=(rth||rta)?`<h2>⭐ Player ratings</h2><div class="card cols">${[['home',rth],['away',rta]].map(([s,rows])=>`<div><div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>${rows?`<table class="mstat"><tr><th class="n">Player</th><th>Rating</th></tr>${rows}</table>`:'<div class="mut">—</div>'}</div>`).join('')}</div>`:'';
+  const rtSec=(rth||rta)?`<h2>⭐ Player ratings</h2><div class="card cols">${[['home',rth],['away',rta]].map(([s,rows])=>`<div>${clubBtn(m[s],18)}${rows?`<table class="mstat"><tr><th class="n">Player</th><th>Rating</th></tr>${rows}</table>`:'<div class="mut">—</div>'}</div>`).join('')}</div>`:'';
   const body=[
     section('⚽ Goals',(p,l,c)=>l?.g>0?item(c,p,l.g>1?'×'+l.g:'1'):''),
     section('🅰️ Assists',(p,l,c)=>l?.a>0?item(c,p,l.a>1?'×'+l.a:'1'):''),
@@ -1990,7 +2002,7 @@ mview(){
   const shotSec=shot?`<h2>📊 Match stats screenshot</h2><div class="card"><img class="stats-shot" src="${shot}" alt="Match statistics screenshot" data-a="zoommstats"><div class="mut" style="text-align:center;margin-top:6px">Tap image to view full size</div></div>`:'';
   return `<button data-a="tab" data-v="fixtures">← Back</button>
   <h2>Matchday ${esc(m.round)} · Match details</h2>
-  <div class="card"><div class="fx">${teamTag(m.home,24)}<span><b>${esc(m.score.home)} – ${esc(m.score.away)}</b></span>${teamTag(m.away,24,true)}</div></div>
+  <div class="card"><div class="fx">${teamTag(m.home,24,false,true)}<span><b>${esc(m.score.home)} – ${esc(m.score.away)}</b></span>${teamTag(m.away,24,true,true)}</div></div>
   ${shotSec}${body||(!shot?'<div class="card mut">No player stats recorded for this match.</div>':'')}
   ${isAdmin?`<button style="width:100%" data-a="edit" data-v="${esc(S.vmid)}">Edit result &amp; stats</button>`:''}`;
 }};
