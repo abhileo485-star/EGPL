@@ -175,6 +175,32 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .chev{font-size:20px;color:var(--mut);line-height:1;flex-shrink:0}
 .ctable th{font-size:11px;padding:7px 4px}
 .ctable td{padding:8px 4px;font-size:14px}
+.cdash{position:relative;overflow:hidden;border-radius:18px;padding:14px;margin-bottom:10px;border:1px solid color-mix(in srgb,var(--c1) 42%,var(--line));background:radial-gradient(110% 80% at 8% 0%,color-mix(in srgb,var(--c1) 20%,transparent),transparent 65%),radial-gradient(110% 80% at 96% 100%,color-mix(in srgb,var(--c2) 16%,transparent),transparent 65%),var(--card);box-shadow:var(--shadow)}
+.cdash:before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--c1),var(--c2))}
+.cdash-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.cdash-hdr .badge{white-space:nowrap;flex-shrink:0}
+.cdash-title{font:800 15px/1.1 var(--head);text-transform:uppercase;letter-spacing:.7px;display:flex;align-items:center;gap:6px}
+.cswatches{display:inline-flex;gap:3px;align-items:center}
+.cswatches i{width:9px;height:9px;border-radius:50%;display:inline-block;border:1px solid rgba(255,255,255,.35)}
+.cgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.gauge{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
+.gauge-ring{position:relative;width:88px;height:88px;max-width:100%}
+.gauge-ring svg{width:100%;height:100%;display:block}
+.gauge-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;pointer-events:none}
+.gauge-val{font:800 20px/1 var(--head);font-variant-numeric:tabular-nums;color:var(--ink)}
+.gauge-lbl{font-size:12px;font-weight:700;margin-top:5px;color:var(--ink)}
+.gauge-sub{font-size:11px;color:var(--mut);margin-top:1px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.xg-box{display:flex;align-items:center;gap:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.xg-ring{position:relative;width:84px;height:84px;flex-shrink:0}
+.xg-ring svg{width:100%;height:100%;display:block}
+.xg-kpis{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.kpi{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:6px 8px;min-width:0}
+.kpi b{display:block;font:800 17px/1.1 var(--head);font-variant-numeric:tabular-nums;color:var(--ink)}
+.kpi span{display:block;font-size:11px;color:var(--mut)}
+.ts-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;align-items:end}
+.ts-lbl{display:block;font-size:11px;color:var(--mut);margin-bottom:2px}
+.ts-in{width:100%;padding:7px 6px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.ts-sum{font-size:12px;color:var(--mut);margin-top:6px;text-align:center;font-variant-numeric:tabular-nums}
 .article-img{width:100%;height:auto;max-height:460px;object-fit:contain;border-radius:12px;display:block;background:var(--surface-2);margin:10px 0;border:1px solid var(--line)}
 .article-text p{margin:0 0 12px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
 .article-text p:last-child{margin-bottom:0}
@@ -670,6 +696,244 @@ function formStrip(list){
   const last=(list||[]).slice(-3);
   if(!last.length)return '<span class="mut">–</span>';
   return `<span class="form-row">${last.map((r,i)=>formIcon(r,i===last.length-1)).join('')}</span>`;
+}
+
+/* Club colors, tournament team stats dashboard & xG calculation */
+const CLUB_PALETTES=[
+  [/barcelon|barca|fcb/i,['#0060b8','#c2185b']],
+  [/real madrid|rmd|madrid/i,['#eab308','#3b82f6']],
+  [/bayern/i,['#dc052d','#2563eb']],
+  [/dortmund|bvb/i,['#eab308','#f97316']],
+  [/arsenal/i,['#ef0107','#3b82f6']],
+  [/liverpool/i,['#c8102e','#00b2a9']],
+  [/man.*city|mcfc/i,['#6cabdd','#3b82f6']],
+  [/man.*utd|man.*united|mufc/i,['#da291c','#f59e0b']],
+  [/chelsea/i,['#034694','#f59e0b']],
+  [/psg|paris/i,['#2563eb','#ef4444']],
+  [/juventus|juve/i,['#94a3b8','#38bdf8']],
+  [/inter/i,['#2563eb','#eab308']],
+  [/ac milan|\bmilan\b/i,['#e11d48','#f59e0b']],
+  [/como/i,['#0ea5e9','#2563eb']],
+  [/atletico|atl[eé]tico/i,['#dc2626','#3b82f6']],
+  [/tottenham|spurs/i,['#60a5fa','#6366f1']],
+  [/napoli/i,['#0ea5e9','#2563eb']],
+  [/roma/i,['#9f1239','#f59e0b']],
+  [/leverkusen/i,['#e11d48','#f59e0b']],
+  [/leipzig/i,['#e11d48','#3b82f6']],
+  [/benfica/i,['#e11d48','#eab308']],
+  [/ajax/i,['#dc2626','#f59e0b']],
+  [/newcastle/i,['#64748b','#0ea5e9']],
+  [/aston villa/i,['#881337','#60a5fa']]
+];
+const HEX_RE=/^#[0-9a-f]{6}$/i;
+function getClubColors(cid){
+  const c=D.clubs[cid];
+  if(Array.isArray(c?.colors)&&HEX_RE.test(c.colors[0])&&HEX_RE.test(c.colors[1]))return [c.colors[0],c.colors[1]];
+  const nm=String(c?.name||'');
+  for(const [re,pal] of CLUB_PALETTES)if(re.test(nm))return pal;
+  let h=0;for(let i=0;i<nm.length;i++)h=(h*31+nm.charCodeAt(i))%360;
+  return [`hsl(${h} 72% 52%)`,`hsl(${(h+140)%360} 72% 52%)`];
+}
+function calcMatchXg(shots,sot){
+  const sh=num(shots),st=num(sot);
+  if(sh==null&&st==null)return null;
+  const total=Math.max(sh??0,st??0),on=Math.min(st??0,total),off=Math.max(0,total-on);
+  return on*0.28+off*0.08;
+}
+function clubStats(cid){
+  const st={played:0,gf:0,ga:0,posSum:0,posN:0,passOk:0,passAll:0,passN:0,shots:0,sot:0,shotN:0,xgSum:0,xgN:0,gfWithShots:0,tsMatches:0};
+  for(const m of matches()){
+    if(!m.played)continue;
+    const side=m.home===cid?'home':m.away===cid?'away':'';
+    if(!side)continue;
+    const other=side==='home'?'away':'home';
+    const gf=m.score?.[side]||0,ga=m.score?.[other]||0;
+    st.played++;st.gf+=gf;st.ga+=ga;
+    const ts=m.teamStats?.[side];
+    if(!ts)continue;
+    let had=false;
+    if(ts.pos!=null){st.posSum+=ts.pos;st.posN++;had=true}
+    if(ts.passAll!=null&&ts.passAll>0){st.passOk+=(ts.passOk??0);st.passAll+=ts.passAll;st.passN++;had=true}
+    if(ts.shots!=null||ts.sot!=null){
+      const sh=Math.max(ts.shots??0,ts.sot??0),on=Math.min(ts.sot??0,sh);
+      st.shots+=sh;st.sot+=on;st.shotN++;st.xgSum+=calcMatchXg(sh,on);st.xgN++;st.gfWithShots+=gf;had=true;
+    }
+    if(had)st.tsMatches++;
+  }
+  st.avgPos=st.posN?st.posSum/st.posN:null;
+  st.passPct=st.passAll>0?(st.passOk/st.passAll)*100:null;
+  st.xgTotal=st.xgN?st.xgSum:null;
+  st.xgPerGame=st.xgN?st.xgSum/st.xgN:null;
+  st.xgDelta=st.xgN?(st.gfWithShots-st.xgSum):null;
+  return st;
+}
+function ringSvg({pct,c1,c2,center,id,dot=true}){
+  const r=34,circ=2*Math.PI*r,clamped=pct==null?0:Math.max(0,Math.min(100,pct));
+  const off=circ*(1-clamped/100);
+  const ang=(-90+clamped*3.6)*Math.PI/180;
+  const dx=44+r*Math.cos(ang),dy=44+r*Math.sin(ang);
+  const gid='rg_'+id;
+  return `<div class="gauge-ring"><svg viewBox="0 0 88 88" aria-hidden="true">
+    <defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
+    <circle cx="44" cy="44" r="${r}" fill="none" stroke="var(--line)" stroke-width="7.5" opacity=".55"/>
+    ${clamped>0?`<circle cx="44" cy="44" r="${r}" fill="none" stroke="url(#${gid})" stroke-width="7.5" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" transform="rotate(-90 44 44)"/>`:''}
+    ${dot&&clamped>0&&clamped<100?`<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="4.5" fill="var(--card)" stroke="${c2}" stroke-width="2.5"/>`:''}
+  </svg><div class="gauge-center"><span class="gauge-val">${esc(center)}</span></div></div>`;
+}
+function goalsSplitSvg(gf,ga,c1,c2){
+  const r=34,circ=2*Math.PI*r,tot=gf+ga;
+  const gfLen=tot?circ*(gf/tot):0,gaLen=tot?circ*(ga/tot):0;
+  return `<div class="gauge-ring"><svg viewBox="0 0 88 88" aria-hidden="true">
+    <circle cx="44" cy="44" r="${r}" fill="none" stroke="var(--line)" stroke-width="7.5" opacity=".55"/>
+    ${gfLen>0?`<circle cx="44" cy="44" r="${r}" fill="none" stroke="${c1}" stroke-width="7.5" stroke-dasharray="${gfLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 44 44)"/>`:''}
+    ${gaLen>0?`<circle cx="44" cy="44" r="${r}" fill="none" stroke="${c2}" stroke-width="7.5" stroke-dasharray="${gaLen.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-gfLen).toFixed(2)}" transform="rotate(-90 44 44)"/>`:''}
+  </svg><div class="gauge-center"><span class="gauge-val">${gf}–${ga}</span></div></div>`;
+}
+function xgDualRingSvg(xg,goals,c1,c2,id){
+  const maxV=Math.max(xg??0,goals??0,1);
+  const r1=34,c1Len=2*Math.PI*r1,p1=xg==null?0:Math.max(0.03,Math.min(1,xg/maxV));
+  const r2=24,c2Len=2*Math.PI*r2,p2=xg==null?0:(goals>0?Math.max(0.03,Math.min(1,goals/maxV)):0);
+  const gid='xg_'+id;
+  return `<div class="xg-ring"><svg viewBox="0 0 84 84" aria-hidden="true">
+    <defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
+    <circle cx="42" cy="42" r="${r1}" fill="none" stroke="var(--line)" stroke-width="6.5" opacity=".5"/>
+    <circle cx="42" cy="42" r="${r2}" fill="none" stroke="var(--line)" stroke-width="6" opacity=".4"/>
+    ${p1>0?`<circle cx="42" cy="42" r="${r1}" fill="none" stroke="url(#${gid})" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${c1Len.toFixed(2)}" stroke-dashoffset="${(c1Len*(1-p1)).toFixed(2)}" transform="rotate(-90 42 42)"/>`:''}
+    ${p2>0?`<circle cx="42" cy="42" r="${r2}" fill="none" stroke="${c2}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c2Len.toFixed(2)}" stroke-dashoffset="${(c2Len*(1-p2)).toFixed(2)}" transform="rotate(-90 42 42)"/>`:''}
+  </svg><div class="gauge-center"><span class="gauge-val" style="font-size:17px">${xg==null?'–':xg.toFixed(2)}</span><span style="font-size:10px;color:var(--mut);font-weight:700;letter-spacing:.4px">xG</span></div></div>`;
+}
+function clubDashHtml(cid,c){
+  const [c1,c2]=getClubColors(cid),st=clubStats(cid);
+  const safeId=String(cid).replace(/[^a-z0-9]/gi,'')||'c';
+  const passSub=st.passAll>0?`${st.passOk} / ${st.passAll}`:'No pass data';
+  const posSub=st.posN?`${st.posN} match${st.posN===1?'':'es'} avg`:'No pos. data';
+  const deltaTxt=st.xgDelta!=null?`${st.xgDelta>=0?'+':''}${st.xgDelta.toFixed(2)} vs xG`:'';
+  const missingTeamStats=st.played>0&&st.tsMatches<st.played;
+  return `<div class="cdash" style="--c1:${c1};--c2:${c2}">
+    <div class="cdash-hdr">
+      <div class="cdash-title"><span class="cswatches"><i style="background:${c1}"></i><i style="background:${c2}"></i></span>Tournament Stats Dashboard</div>
+      <span class="badge">${st.played} game${st.played===1?'':'s'}</span>
+    </div>
+    <div class="cgrid">
+      <div class="gauge">${goalsSplitSvg(st.gf,st.ga,c1,c2)}<div class="gauge-lbl">Goals</div><div class="gauge-sub">${st.gf} scored · ${st.ga} conc.</div></div>
+      <div class="gauge">${ringSvg({pct:st.passPct,c1,c2,center:st.passPct!=null?Math.round(st.passPct)+'%':'–',id:safeId+'p'})}<div class="gauge-lbl">Pass Acc.</div><div class="gauge-sub">${esc(passSub)}</div></div>
+      <div class="gauge">${ringSvg({pct:st.avgPos,c1:c2,c2:c1,center:st.avgPos!=null?Math.round(st.avgPos)+'%':'–',id:safeId+'o'})}<div class="gauge-lbl">Possession</div><div class="gauge-sub">${esc(posSub)}</div></div>
+    </div>
+    <div class="xg-box">
+      ${xgDualRingSvg(st.xgTotal,st.gfWithShots,c1,c2,safeId)}
+      <div class="xg-kpis">
+        <div class="kpi"><b>${st.gf} / ${st.ga}</b><span>Scored / Conceded</span></div>
+        <div class="kpi"><b>${st.xgPerGame!=null?st.xgPerGame.toFixed(2):'–'}</b><span>xG per game</span></div>
+        <div class="kpi"><b>${st.passAll>0?`${st.passOk}/${st.passAll}`:'–'}</b><span>Passes Completed</span></div>
+        <div class="kpi"><b>${st.shotN?`${st.shots} (${st.sot})`:'–'}</b><span>Shots (On Target)</span></div>
+      </div>
+    </div>
+    <div class="mut" style="margin-top:8px;font-size:11px">
+      ${deltaTxt?`<b style="color:var(--ink)">${esc(deltaTxt)}</b> · `:''}xG estimated from shots on target (0.28) &amp; off-target (0.08)${st.xgN?` (${st.xgN} tracked game${st.xgN===1?'':'s'})`:''}.
+      ${isAdmin&&missingTeamStats?'<br>Tip: open <b>Edit result &amp; stats</b> to auto-read possession, passes &amp; shots from each match screenshot.':''}
+    </div>
+  </div>`;
+}
+
+/* eFootball match stats screenshot OCR parser */
+function cleanOcrNum(tok){
+  let s=String(tok||'').replace(/[Oo]/g,'0').replace(/[Il|!]/g,'1').replace(/,/g,'').replace(/[^\d]/g,'');
+  return s===''?null:parseInt(s,10);
+}
+function parseTeamStatsOcr(text){
+  const out={home:{},away:{},found:0};
+  const lines=String(text||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const rules=[
+    {k:'pos',test:s=>/possess|p0ssess|posses/i.test(s),max:100},
+    {k:'sot',test:s=>/shots?\s*(?:on|0n)?\s*target|on\s*target/i.test(s),max:60},
+    {k:'shots',test:s=>/\bshots?\b/i.test(s)&&!/target/i.test(s),max:80},
+    {k:'passOk',test:s=>/success\w*\s*pass|pass\w*\s*complet/i.test(s),max:600},
+    {k:'passAll',test:s=>/\bpass(es)?\b/i.test(s)&&!/success|complet|accur/i.test(s),max:600}
+  ];
+  for(const raw of lines){
+    const m=raw.match(/^\s*([0-9OoIl|,]+)\s*%?\s+([A-Za-z][A-Za-z0-9\s]{2,28}?)\s+([0-9OoIl|,]+)\s*%?\s*$/);
+    if(!m)continue;
+    const hVal=cleanOcrNum(m[1]),label=m[2].trim(),aVal=cleanOcrNum(m[3]);
+    if(hVal==null||aVal==null)continue;
+    for(const r of rules){
+      if(r.test(label)&&out.home[r.k]==null&&hVal<=r.max&&aVal<=r.max){
+        if(r.k==='pos'&&hVal+aVal!==100&&(hVal+aVal<90||hVal+aVal>110))continue;
+        out.home[r.k]=hVal;out.away[r.k]=aVal;out.found++;
+        break;
+      }
+    }
+  }
+  if(out.home.passOk!=null&&out.home.passAll!=null&&out.home.passOk>out.home.passAll){
+    const tmp=out.home.passOk;out.home.passOk=out.home.passAll;out.home.passAll=tmp;
+  }
+  if(out.away.passOk!=null&&out.away.passAll!=null&&out.away.passOk>out.away.passAll){
+    const tmp=out.away.passOk;out.away.passOk=out.away.passAll;out.away.passAll=tmp;
+  }
+  return out;
+}
+async function makeStatsOcrCanvas(img,cropCenter){
+  const nw=img.naturalWidth||img.width,nh=img.naturalHeight||img.height;
+  const sx=cropCenter?Math.round(nw*0.24):0,sy=cropCenter?Math.round(nh*0.14):0;
+  const sw=cropCenter?Math.round(nw*0.52):nw,sh=cropCenter?Math.round(nh*0.78):nh;
+  const scale=Math.min(3,Math.max(1.8,1400/Math.max(sw,sh)));
+  const cv=document.createElement('canvas');
+  cv.width=Math.max(1,Math.round(sw*scale));cv.height=Math.max(1,Math.round(sh*scale));
+  const ctx=cv.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(img,sx,sy,sw,sh,0,0,cv.width,cv.height);
+  const id=ctx.getImageData(0,0,cv.width,cv.height),d=id.data;
+  for(let i=0;i<d.length;i+=4){
+    const r=d[i],g=d[i+1],b=d[i+2];
+    const lum=0.299*r+0.587*g+0.114*b;
+    const chr=Math.max(r,g,b)-Math.min(r,g,b);
+    const v=(lum>155&&chr<90)?0:255;
+    d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;
+  }
+  ctx.putImageData(id,0,0);
+  return cv;
+}
+async function analyzeTeamStatsImage(srcOrFile){
+  if(!draft)return;
+  const myDraft=draft;
+  draft.tsBusy=true;draft.tsStatus='Scanning match stats from screenshot…';
+  if(S.tab==='match')render();
+  let worker=null;
+  try{
+    const img=typeof srcOrFile==='string'?await loadImageSrc(srcOrFile):await loadImageFile(srcOrFile);
+    worker=await getOcrWorker(m=>{
+      if(draft===myDraft&&m?.status){
+        const pct=m.progress!=null?` (${Math.round(m.progress*100)}%)`:'';
+        myDraft.tsStatus=m.status+pct;
+        const el=$('ts-ocr-status');if(el)el.textContent=myDraft.tsStatus;
+      }
+    });
+    await worker.setParameters({tessedit_pageseg_mode:'6'});
+    let best=null;
+    for(const cropCenter of [true,false]){
+      const cv=await makeStatsOcrCanvas(img,cropCenter);
+      const res=await worker.recognize(cv);
+      const parsed=parseTeamStatsOcr(res?.data?.text||'');
+      if(!best||parsed.found>best.found)best=parsed;
+      if(best.found>=5)break;
+    }
+    if(draft!==myDraft)return;
+    myDraft.teamStats=myDraft.teamStats||{home:{},away:{}};
+    if(best&&best.found>0){
+      for(const side of ['home','away']){
+        for(const [k,v] of Object.entries(best[side]))myDraft.teamStats[side][k]=String(v);
+      }
+      myDraft.tsStatus=`✓ Read ${best.found}/5 stat rows from screenshot — review below & Save result.`;
+      note(`Read ${best.found} match stats from screenshot!`);
+    }else{
+      myDraft.tsStatus='Could not detect stat rows clearly — enter the numbers manually below.';
+      note('Could not auto-read stats. You can type them below.');
+    }
+  }catch(err){
+    if(draft===myDraft)myDraft.tsStatus='Scan unavailable: '+(err?.message||'check connection')+'. Enter numbers below.';
+  }finally{
+    if(worker)try{await worker.setParameters({tessedit_pageseg_mode:'11'})}catch{}
+    if(draft===myDraft){myDraft.tsBusy=false;if(S.tab==='match')render()}
+  }
 }
 
 function roundRobin(ids,legs){
@@ -1293,9 +1557,29 @@ match(){
       </div>`:''}
     </div>`;
   };
+  const ts=side=>draft.teamStats?.[side]||{};
+  const tsField=(side,k,label,max)=>`<label><span class="ts-lbl">${label}</span><input class="ts-in" type="number" min="0" max="${max}" inputmode="numeric" data-ts-side="${side}" data-ts-k="${k}" aria-label="${esc(cname(m[side]))} ${label}" value="${esc(ts(side)[k]??'')}"></label>`;
+  const tsLive=side=>{
+    const o=ts(side),xg=calcMatchXg(o.shots,o.sot),pk=num(o.passOk),pa=num(o.passAll);
+    const parts=[];
+    if(xg!=null)parts.push(`xG: ${xg.toFixed(2)}`);
+    if(pa>0&&pk!=null)parts.push(`Pass: ${Math.round((pk/pa)*100)}%`);
+    return parts.join(' · ')||'—';
+  };
+  const teamStatsCard=`<h2>📈 Team stats (Club Dashboard)</h2><div class="card">
+    <div class="mut" style="margin-bottom:8px">Auto-filled when scanning the match screenshot, or type manually from the screenshot to update each club's circular dashboard &amp; xG.</div>
+    <div class="cols">${['home','away'].map(s=>`<div>
+      <div class="club">${logoEl(m[s],18)}<span>${esc(cname(m[s]))}</span></div>
+      <div style="margin-bottom:6px">${tsField(s,'pos','Possession %',100)}</div>
+      <div class="ts-row">${tsField(s,'passOk','Passes ok',600)}${tsField(s,'passAll','Total passes',600)}</div>
+      <div class="ts-row">${tsField(s,'shots','Shots',80)}${tsField(s,'sot','On target',60)}</div>
+      <div class="ts-sum" id="ts-live-${s}">${tsLive(s)}</div>
+    </div>`).join('')}</div>
+  </div>`;
   return `<button data-a="tab" data-v="fixtures">← Back</button>
   <h2>Score · Matchday ${esc(m.round)}</h2><div class="card"><div class="fx">${teamTag(m.home,24)}<span class="row" style="flex-wrap:nowrap"><input class="score" type="number" min="0" inputmode="numeric" aria-label="Home score" data-sc="home" value="${esc(draft.score.home)}">–<input class="score" type="number" min="0" inputmode="numeric" aria-label="Away score" data-sc="away" value="${esc(draft.score.away)}"></span>${teamTag(m.away,24,true)}</div></div>
-  <h2>📊 Match stats screenshot</h2><div class="card"><div class="mut" style="margin-bottom:8px">Upload the match statistics screenshot (possession, shots, passes, etc.). Users can view and zoom it inside <b>Match details</b>.</div><div class="row"><label class="file-btn">${draft.statsImg?'Change screenshot':'Upload screenshot'}<input type="file" id="mstatsimg" accept="image/*"></label>${draft.statsImg?`<button type="button" class="del sm" data-a="mstatsrm">Remove</button>`:''}<span class="mut" id="mstats-meta">${esc(draft.statsMeta||(draft.statsImg?'Screenshot attached':'Up to 1280px crisp WebP/JPEG'))}</span></div>${draft.statsImg?`<img class="stats-shot" style="margin-top:10px" src="${safeImg(draft.statsImg)}" alt="Match stats screenshot preview" data-a="zoommstats">`:''}</div>
+  <h2>📊 Match stats screenshot</h2><div class="card"><div class="mut" style="margin-bottom:8px">Upload the match statistics screenshot (possession, shots, passes, etc.). Users can view and zoom it inside <b>Match details</b>.</div><div class="row"><label class="file-btn">${draft.statsImg?'Change screenshot':'Upload screenshot'}<input type="file" id="mstatsimg" accept="image/*"></label>${draft.statsImg?`<button type="button" class="sm pri" data-a="scanmstats"${draft.tsBusy?' disabled':''}>${draft.tsBusy?'Scanning…':'🔍 Auto-read stats'}</button><button type="button" class="del sm" data-a="mstatsrm">Remove</button>`:''}<span class="mut" id="mstats-meta">${esc(draft.statsMeta||(draft.statsImg?'Screenshot attached':'Up to 1280px crisp WebP/JPEG'))}</span></div>${draft.tsStatus?`<div id="ts-ocr-status" class="${draft.tsStatus.startsWith('✓')?'okbox':'ocr-prog'}" style="margin-top:8px">${esc(draft.tsStatus)}</div>`:''}${draft.statsImg?`<img class="stats-shot" style="margin-top:10px" src="${safeImg(draft.statsImg)}" alt="Match stats screenshot preview" data-a="zoommstats">`:''}</div>
+  ${teamStatsCard}
   ${two('⚽ Goal scorers',counter('g','Scorer'))}${two('🅰️ Assists',counter('a','Assist'))}
   <h2>📸 Scan ratings from screenshots</h2><div class="card"><div class="mut" style="margin-bottom:8px">Upload separate Home and Away player-rating screenshots. The scanner reads ratings privately in your browser — tap <b>Apply</b>, then <b>Save result</b> to update tournament stats.</div>${ocrCard('home')}${ocrCard('away')}</div>
   ${two('🧤 Goalkeepers',keeper)}${two('⭐ Player ratings',ratings)}${two('🟨 Yellow cards',counter('y','Yellow'))}${two('🟥 Red cards',counter('rc','Red'))}
@@ -1380,11 +1664,14 @@ club(){
   let h=`<div class="row"><button data-a="tab" data-v="clubs">← Back to Clubs</button><span class="spacer"></span>${isAdmin?`<button class="sm" data-a="mclub" data-v="${ecid}">Logos/Pics</button>`:''}</div>
   <div class="card" style="margin-top:10px"><div class="row">${logoEl(cid,52)}<div class="grow" style="min-width:120px"><h2 style="margin:0">${esc(c.name)}</h2><div class="mut">${ps.length} player${ps.length===1?'':'s'}${rec?' · '+rec:''}</div>${myClub===cid?`<div style="margin-top:4px"><span class="badge ${myCanEdit?'ok':''}">${myCanEdit?'Manager · Editing enabled':'Manager · View only'}</span></div>`:''}</div></div></div>`;
   if(myClub===cid&&!myCanEdit)h+=`<div class="infobox">Editing is currently locked by the admin. You can view your club's stats and post news in Media.</div>`;
+  h+=clubDashHtml(cid,c);
   h+=`<h2>🧤 Goalkeepers (${gks.length})</h2><div class="card scroll">${gks.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>Saves</th><th>CS</th><th>Rating</th></tr>${gks.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.saves}</b></td><td>${s.cs}</td><td><b>${s.rating==null?'–':s.rating.toFixed(2)}</b></td></tr>`).join('')}</table>`:'<div class="mut">No goalkeepers in squad yet.</div>'}</div>
   <h2>⚽ Outfield Players (${out.length})</h2><div class="card scroll">${out.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>G</th><th>A</th><th>YC</th><th>RC</th></tr>${out.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.goals}</b></td><td>${s.assists}</td><td>${s.yellow}</td><td>${s.red}</td></tr>`).join('')}</table>`:'<div class="mut">No outfield players in squad yet.</div>'}</div>
   <div class="mut">M = matches, CS = clean sheets, G = goals, A = assists, YC = yellow cards, RC = red cards.</div>`;
   if(canEdit){
+    const [cc1,cc2]=getClubColors(cid);
     h+=`<h2>Manage player list</h2>
+    ${isAdmin?`<details class="card" style="padding:10px 14px"><summary style="cursor:pointer;font-weight:600">🎨 Club dashboard colors</summary><div class="row" style="margin-top:10px"><label class="row mut">Primary <input type="color" id="cc1" value="${/^#/.test(cc1)?cc1:'#0060b8'}" style="padding:2px;width:44px;height:34px"></label><label class="row mut">Secondary <input type="color" id="cc2" value="${/^#/.test(cc2)?cc2:'#c2185b'}" style="padding:2px;width:44px;height:34px"></label><button type="button" class="pri sm" data-a="savecolors" data-v="${ecid}">Save colors</button>${Array.isArray(c.colors)?`<button type="button" class="sm" data-a="resetcolors" data-v="${ecid}">Auto</button>`:''}</div></details>`:''}
     <form class="card" data-f="player"><b>Add player to ${esc(c.name)}</b><div class="row" style="margin:8px 0"><input id="pn" class="grow" placeholder="Player name" aria-label="Player name" maxlength="40" enterkeyhint="done" autocomplete="off"><button class="pri">Add</button></div><label class="row"><input type="checkbox" id="pg"${S.pgk?' checked':''}> Goalkeeper</label><div class="mut">Type one name and press Enter.</div></form>
     <div class="card"><b>Edit squad (${ps.length})</b>${ps.map((p,i)=>{
       const editing=S.ep&&S.ep.club===cid&&S.ep.id===p.id;
@@ -1931,10 +2218,26 @@ const actions={
   async addm(){const home=$('nh').value,away=$('na').value,round=Math.max(1,parseInt($('nr').value)||1);if(home===away)return note('Pick two different clubs');S.fxPlan=null;await save('matches',uid(),{round,home,away,played:false})},
   edit(id){
     revokeAllOcr();const m=D.matches[id],shot=safeImg(m.statsImg);
-    draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null},statsImg:shot,statsMeta:shot?'Current screenshot attached':''};
+    const tsClone=JSON.parse(JSON.stringify({home:m.teamStats?.home||{},away:m.teamStats?.away||{}}));
+    draft={id,score:{home:m.score?.home??'',away:m.score?.away??''},lines:JSON.parse(JSON.stringify({home:m.lines?.home||{},away:m.lines?.away||{}})),ocr:{home:null,away:null},statsImg:shot,statsMeta:shot?'Current screenshot attached':'',teamStats:tsClone,tsBusy:false,tsStatus:''};
     S.tab='match';scrollTo(0,0);
   },
-  mstatsrm(){if(!isAdmin||!draft)return false;draft.statsImg='';draft.statsMeta='';if($('mstatsimg'))$('mstatsimg').value=''},
+  mstatsrm(){if(!isAdmin||!draft)return false;draft.statsImg='';draft.statsMeta='';draft.tsStatus='';if($('mstatsimg'))$('mstatsimg').value=''},
+  scanmstats(){
+    if(!isAdmin||!draft?.statsImg||draft.tsBusy)return false;
+    analyzeTeamStatsImage(draft.statsImg);return false;
+  },
+  async savecolors(id){
+    if(!isAdmin||!D.clubs[id])return false;
+    const c1=$('cc1')?.value||'',c2=$('cc2')?.value||'';
+    if(!HEX_RE.test(c1)||!HEX_RE.test(c2)){note('Pick valid colors');return false}
+    if(await save('clubs',id,{...D.clubs[id],colors:[c1,c2]}))note('Club colors updated');
+  },
+  async resetcolors(id){
+    if(!isAdmin||!D.clubs[id])return false;
+    const next=JSON.parse(JSON.stringify(D.clubs[id]));delete next.colors;
+    if(await save('clubs',id,next))note('Colors reset to auto');
+  },
   zoommstats(){
     const src=S.tab==='match'?safeImg(draft?.statsImg):safeImg(D.matches[S.vmid]?.statsImg);
     if(!src)return false;
@@ -1942,7 +2245,7 @@ const actions={
   },
   closeimg(){$('img-modal').hidden=true;$('img-modal-pic').removeAttribute('src');return false},
   async savem(_,b){
-    const m=D.matches[draft.id],score={},lines={home:{},away:{}},missing=[];
+    const m=D.matches[draft.id],score={},lines={home:{},away:{}},teamStats={},missing=[];
     for(const side of ['home','away']){
       score[side]=num(draft.score[side]);
       if(score[side]==null){note('Enter both scores');return false}
@@ -1962,13 +2265,20 @@ const actions={
       if(goals>score[side]||assists>score[side]){note(cname(m[side])+': goals or assists are more than the score');return false}
       if(goals<score[side])missing.push(cname(m[side])+' scorer');
       if(!keeper)missing.push(cname(m[side])+' keeper stats');
+      const rawTs=draft.teamStats?.[side]||{},cleanTs={};
+      for(const k of ['pos','passOk','passAll','shots','sot']){const v=num(rawTs[k]);if(v!=null)cleanTs[k]=Math.round(v)}
+      if(cleanTs.pos!=null&&cleanTs.pos>100){note(cname(m[side])+': possession must be 100% or less');return false}
+      if(cleanTs.passOk!=null&&cleanTs.passAll!=null&&cleanTs.passOk>cleanTs.passAll){note(cname(m[side])+': completed passes cannot exceed total passes');return false}
+      if(cleanTs.sot!=null&&cleanTs.shots!=null&&cleanTs.sot>cleanTs.shots){note(cname(m[side])+': shots on target cannot exceed total shots');return false}
+      if(Object.keys(cleanTs).length)teamStats[side]=cleanTs;
     }
     const shot=safeImg(draft.statsImg);
-    const sig=JSON.stringify([score,lines,Boolean(shot)]);
+    const sig=JSON.stringify([score,lines,Boolean(shot),teamStats]);
     if(missing.length&&draft.warned!==sig){draft.warned=sig;note('Missing: '+missing.join(', ')+'. Tap Save again to save anyway.');return false}
     b.disabled=true;
     const payload={round:m.round,home:m.home,away:m.away,played:true,score,lines};
     if(shot)payload.statsImg=shot;
+    if(Object.keys(teamStats).length)payload.teamStats=teamStats;
     if(await save('matches',draft.id,payload)){actions.tab('fixtures');note('Saved. Table and stats updated.')}else{b.disabled=false;return false}
   },
   async clear(_,b){if(!armed(b))return false;const m=D.matches[draft.id];if(await save('matches',draft.id,{round:m.round,home:m.home,away:m.away,played:false}))actions.tab('fixtures')},
@@ -2259,6 +2569,28 @@ document.addEventListener('input',e=>{
     syncOcrApplyBtn(side);
     return;
   }
+  if(t.dataset.tsSide&&t.dataset.tsK){
+    const s=t.dataset.tsSide,k=t.dataset.tsK;
+    draft.teamStats=draft.teamStats||{home:{},away:{}};
+    (draft.teamStats[s]??={})[k]=t.value;
+    const updLive=side=>{
+      const el=$('ts-live-'+side);if(!el)return;
+      const o=draft.teamStats[side]||{},xg=calcMatchXg(o.shots,o.sot),pk=num(o.passOk),pa=num(o.passAll),parts=[];
+      if(xg!=null)parts.push(`xG: ${xg.toFixed(2)}`);
+      if(pa>0&&pk!=null)parts.push(`Pass: ${Math.round((pk/pa)*100)}%`);
+      el.textContent=parts.join(' · ')||'—';
+    };
+    if(k==='pos'&&s==='home'){
+      const pv=num(t.value);
+      const otherEl=document.querySelector('[data-ts-side="away"][data-ts-k="pos"]');
+      if(pv!=null&&pv<=100&&otherEl&&(otherEl.value===''||otherEl.dataset.auto==='1')){
+        const comp=String(Math.round(100-pv));
+        (draft.teamStats.away??={}).pos=comp;
+        otherEl.value=comp;otherEl.dataset.auto='1';
+      }
+    }else if(k==='pos'&&s==='away'){delete t.dataset.auto}
+    updLive(s);return;
+  }
   if(t.dataset.sc)draft.score[t.dataset.sc]=t.value;
   if(t.dataset.k)(draft.lines[t.dataset.side][t.dataset.p]??={})[t.dataset.k]=t.value;
 });
@@ -2275,7 +2607,9 @@ document.addEventListener('change',async e=>{
       const res=await compressNewsImage(file);
       draft.statsImg=res.url;
       draft.statsMeta=`${res.w}×${res.h} · ~${res.kb} KB`;
+      draft.tsStatus='';
       render();
+      analyzeTeamStatsImage(res.url);
     }catch(err){
       if(meta)meta.textContent='Could not load image';
       note(err.message||'Could not process screenshot');
