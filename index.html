@@ -235,8 +235,6 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .ptable tr.t-click{cursor:pointer}
 .ptable tr.t-click:hover td{filter:brightness(1.08)}
 .ptable tr.t-click:focus-visible{outline:2px solid var(--acc-ink);outline-offset:-2px}
-.cm-grp{font:700 12px/1 var(--head);text-transform:uppercase;letter-spacing:.6px;color:var(--mut);margin:2px 0 6px}
-.cm-grp.up{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
 .cm-row{display:flex;align-items:center;gap:5px;width:100%;background:none;border:0;border-radius:8px;padding:8px 2px;font-weight:400;text-align:left;color:var(--ink)}
 .cm-row+.cm-row{border-top:1px solid var(--line-soft)}
 button.cm-row:hover{background:var(--surface-2)}
@@ -867,11 +865,7 @@ function clubMatchesHtml(cid){
       ?`<button type="button" class="cm-row up" data-a="edit" data-v="${esc(m.id)}"><span class="cm-pad" aria-hidden="true"></span>${mid}<span class="chev" style="font-size:16px">›</span></button>`
       :`<div class="cm-row up"><span class="cm-pad" aria-hidden="true"></span>${mid}</div>`;
   };
-  let h=`<div class="cm-grp">Completed (${completed.length})</div>`;
-  h+=completed.length?completed.map(rowHtml).join(''):'<div class="mut" style="padding:4px 0">No completed matches yet.</div>';
-  h+=`<div class="cm-grp up">Upcoming (${upcoming.length})</div>`;
-  h+=upcoming.length?upcoming.map((m,i)=>rowHtml(m,i)).join(''):'<div class="mut" style="padding:4px 0">No upcoming matches left.</div>';
-  return h;
+  return [...completed.map((m,i)=>rowHtml(m,i)),...upcoming.map((m,i)=>rowHtml(m,i))].join('');
 }
 function closeClubPop(){
   const el=$('club-modal');if(el){el.hidden=true;el.innerHTML=''}
