@@ -190,11 +190,14 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .gauge-val{font:800 20px/1 var(--head);font-variant-numeric:tabular-nums;color:var(--ink)}
 .gauge-lbl{font-size:12px;font-weight:700;margin-top:5px;color:var(--ink)}
 .gauge-sub{font-size:11px;color:var(--mut);margin-top:1px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.xg-box{display:flex;align-items:center;gap:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
-.xg-ring{position:relative;width:84px;height:84px;flex-shrink:0}
-.xg-ring svg{width:100%;height:100%;display:block}
-.xg-kpis{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.kpi{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:6px 8px;min-width:0}
+.goal-nums{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.goal-stat{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:12px;padding:10px 8px;text-align:center}
+.goal-stat b{display:block;font:800 32px/1 var(--head);font-variant-numeric:tabular-nums;color:var(--ink)}
+.goal-stat.gf b{color:var(--c1)}
+.goal-stat.ga b{color:var(--c2)}
+.goal-stat span{display:block;font-size:12px;font-weight:600;color:var(--mut);margin-top:4px}
+.stat-strip{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:10px;border-top:1px solid var(--line-soft)}
+.kpi{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:10px;padding:6px 8px;min-width:0;text-align:center}
 .kpi b{display:block;font:800 17px/1.1 var(--head);font-variant-numeric:tabular-nums;color:var(--ink)}
 .kpi span{display:block;font-size:11px;color:var(--mut)}
 .ts-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;align-items:end}
@@ -780,33 +783,13 @@ function ringSvg({pct,c1,c2,center,id,dot=true}){
     ${dot&&clamped>0&&clamped<100?`<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="4.5" fill="var(--card)" stroke="${c2}" stroke-width="2.5"/>`:''}
   </svg><div class="gauge-center"><span class="gauge-val">${esc(center)}</span></div></div>`;
 }
-function goalsSplitSvg(gf,ga,c1,c2){
-  const r=34,circ=2*Math.PI*r,tot=gf+ga;
-  const gfLen=tot?circ*(gf/tot):0,gaLen=tot?circ*(ga/tot):0;
-  return `<div class="gauge-ring"><svg viewBox="0 0 88 88" aria-hidden="true">
-    <circle cx="44" cy="44" r="${r}" fill="none" stroke="var(--line)" stroke-width="7.5" opacity=".55"/>
-    ${gfLen>0?`<circle cx="44" cy="44" r="${r}" fill="none" stroke="${c1}" stroke-width="7.5" stroke-dasharray="${gfLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 44 44)"/>`:''}
-    ${gaLen>0?`<circle cx="44" cy="44" r="${r}" fill="none" stroke="${c2}" stroke-width="7.5" stroke-dasharray="${gaLen.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-gfLen).toFixed(2)}" transform="rotate(-90 44 44)"/>`:''}
-  </svg><div class="gauge-center"><span class="gauge-val">${gf}–${ga}</span></div></div>`;
-}
-function xgDualRingSvg(xg,goals,c1,c2,id){
-  const maxV=Math.max(xg??0,goals??0,1);
-  const r1=34,c1Len=2*Math.PI*r1,p1=xg==null?0:Math.max(0.03,Math.min(1,xg/maxV));
-  const r2=24,c2Len=2*Math.PI*r2,p2=xg==null?0:(goals>0?Math.max(0.03,Math.min(1,goals/maxV)):0);
-  const gid='xg_'+id;
-  return `<div class="xg-ring"><svg viewBox="0 0 84 84" aria-hidden="true">
-    <defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
-    <circle cx="42" cy="42" r="${r1}" fill="none" stroke="var(--line)" stroke-width="6.5" opacity=".5"/>
-    <circle cx="42" cy="42" r="${r2}" fill="none" stroke="var(--line)" stroke-width="6" opacity=".4"/>
-    ${p1>0?`<circle cx="42" cy="42" r="${r1}" fill="none" stroke="url(#${gid})" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${c1Len.toFixed(2)}" stroke-dashoffset="${(c1Len*(1-p1)).toFixed(2)}" transform="rotate(-90 42 42)"/>`:''}
-    ${p2>0?`<circle cx="42" cy="42" r="${r2}" fill="none" stroke="${c2}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c2Len.toFixed(2)}" stroke-dashoffset="${(c2Len*(1-p2)).toFixed(2)}" transform="rotate(-90 42 42)"/>`:''}
-  </svg><div class="gauge-center"><span class="gauge-val" style="font-size:17px">${xg==null?'–':xg.toFixed(2)}</span><span style="font-size:10px;color:var(--mut);font-weight:700;letter-spacing:.4px">xG</span></div></div>`;
-}
 function clubDashHtml(cid,c){
   const [c1,c2]=getClubColors(cid),st=clubStats(cid);
   const safeId=String(cid).replace(/[^a-z0-9]/gi,'')||'c';
   const passSub=st.passAll>0?`${st.passOk} / ${st.passAll}`:'No pass data';
   const posSub=st.posN?`${st.posN} match${st.posN===1?'':'es'} avg`:'No pos. data';
+  const xgPct=st.xgPerGame==null?null:Math.max(4,Math.min(100,(st.xgPerGame/Math.max(st.xgPerGame,st.xgN?st.gfWithShots/st.xgN:0,3))*100));
+  const xgSub=st.xgPerGame!=null?`${st.xgPerGame.toFixed(2)} / game`:'No shot data';
   const deltaTxt=st.xgDelta!=null?`${st.xgDelta>=0?'+':''}${st.xgDelta.toFixed(2)} vs xG`:'';
   const missingTeamStats=st.played>0&&st.tsMatches<st.played;
   return `<div class="cdash" style="--c1:${c1};--c2:${c2}">
@@ -814,19 +797,18 @@ function clubDashHtml(cid,c){
       <div class="cdash-title"><span class="cswatches"><i style="background:${c1}"></i><i style="background:${c2}"></i></span>Tournament Stats Dashboard</div>
       <span class="badge">${st.played} game${st.played===1?'':'s'}</span>
     </div>
+    <div class="goal-nums">
+      <div class="goal-stat gf"><b>${st.gf}</b><span>Goals Scored</span></div>
+      <div class="goal-stat ga"><b>${st.ga}</b><span>Goals Conceded</span></div>
+    </div>
     <div class="cgrid">
-      <div class="gauge">${goalsSplitSvg(st.gf,st.ga,c1,c2)}<div class="gauge-lbl">Goals</div><div class="gauge-sub">${st.gf} scored · ${st.ga} conc.</div></div>
       <div class="gauge">${ringSvg({pct:st.passPct,c1,c2,center:st.passPct!=null?Math.round(st.passPct)+'%':'–',id:safeId+'p'})}<div class="gauge-lbl">Pass Acc.</div><div class="gauge-sub">${esc(passSub)}</div></div>
       <div class="gauge">${ringSvg({pct:st.avgPos,c1:c2,c2:c1,center:st.avgPos!=null?Math.round(st.avgPos)+'%':'–',id:safeId+'o'})}<div class="gauge-lbl">Possession</div><div class="gauge-sub">${esc(posSub)}</div></div>
+      <div class="gauge">${ringSvg({pct:xgPct,c1,c2,center:st.xgTotal!=null?st.xgTotal.toFixed(2):'–',id:safeId+'x'})}<div class="gauge-lbl">xG</div><div class="gauge-sub">${esc(xgSub)}</div></div>
     </div>
-    <div class="xg-box">
-      ${xgDualRingSvg(st.xgTotal,st.gfWithShots,c1,c2,safeId)}
-      <div class="xg-kpis">
-        <div class="kpi"><b>${st.gf} / ${st.ga}</b><span>Scored / Conceded</span></div>
-        <div class="kpi"><b>${st.xgPerGame!=null?st.xgPerGame.toFixed(2):'–'}</b><span>xG per game</span></div>
-        <div class="kpi"><b>${st.passAll>0?`${st.passOk}/${st.passAll}`:'–'}</b><span>Passes Completed</span></div>
-        <div class="kpi"><b>${st.shotN?`${st.shots} (${st.sot})`:'–'}</b><span>Shots (On Target)</span></div>
-      </div>
+    <div class="stat-strip">
+      <div class="kpi"><b>${st.passAll>0?`${st.passOk} / ${st.passAll}`:'–'}</b><span>Passes Completed</span></div>
+      <div class="kpi"><b>${st.shotN?`${st.shots} (${st.sot})`:'–'}</b><span>Shots (On Target)</span></div>
     </div>
     <div class="mut" style="margin-top:8px;font-size:11px">
       ${deltaTxt?`<b style="color:var(--ink)">${esc(deltaTxt)}</b> · `:''}xG estimated from shots on target (0.28) &amp; off-target (0.08)${st.xgN?` (${st.xgN} tracked game${st.xgN===1?'':'s'})`:''}.
