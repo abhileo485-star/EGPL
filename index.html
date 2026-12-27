@@ -2059,7 +2059,7 @@ mview(){
 }};
 
 const SWIPE_TABS=['home','fixtures','table','stats','news'];
-let lastViewKey='',lastNavTab='',pendingDir='';
+let lastViewKey='',lastNavTab='',pendingDir='',viewAnimTimer=null;
 function render(){
   applyTheme(S.theme);
   if(S.tab==='players')S.tab='clubs';
@@ -2079,17 +2079,20 @@ function render(){
   const epEl=$('epn'),epVal=epEl?{pid:epEl.dataset.pid,v:epEl.value}:null;
   const viewKey=inTour?S.tab:(S.tab==='settings'||S.tab==='faq'?S.tab:'dash');
   const mainEl=$('main');
-  mainEl.innerHTML=(views[viewKey]||views.home)();
   const animKey=`${tid||''}|${viewKey}|${viewKey==='club'?S.vclub:viewKey==='mview'?S.vmid:viewKey==='match'?(draft?.id||''):viewKey==='article'?S.aid:viewKey==='newswrite'?(S.nedit||''):''}`;
-  if(animKey!==lastViewKey){
+  const isNewView=animKey!==lastViewKey;
+  if(viewAnimTimer){clearTimeout(viewAnimTimer);viewAnimTimer=null}
+  mainEl.classList.remove('view-in','view-in-l','view-in-r');
+  mainEl.innerHTML=(views[viewKey]||views.home)();
+  if(isNewView){
     let cls='view-in';
     const pi=SWIPE_TABS.indexOf(lastNavTab),ni=SWIPE_TABS.indexOf(viewKey);
     if(pendingDir==='l'||pendingDir==='r')cls='view-in-'+pendingDir;
     else if(inTour&&pi!==-1&&ni!==-1&&pi!==ni)cls=ni>pi?'view-in-r':'view-in-l';
     pendingDir='';lastViewKey=animKey;lastNavTab=viewKey;
-    mainEl.classList.remove('view-in','view-in-l','view-in-r');
     void mainEl.offsetWidth;
     mainEl.classList.add(cls);
+    viewAnimTimer=setTimeout(()=>{mainEl.classList.remove('view-in','view-in-l','view-in-r');viewAnimTimer=null},900);
   }
   for(const [id,v] of Object.entries(typed))if($(id))$(id).value=v;
   if(epVal&&$('epn')&&$('epn').dataset.pid===epVal.pid)$('epn').value=epVal.v;
