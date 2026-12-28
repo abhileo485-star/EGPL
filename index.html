@@ -183,6 +183,15 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .chev{font-size:20px;color:var(--mut);line-height:1;flex-shrink:0}
 .ctable th{font-size:11px;padding:7px 4px}
 .ctable td{padding:8px 4px;font-size:14px}
+.gg-tbl th{font-size:11px;padding:7px 2px}
+.gg-tbl td{padding:7px 2px;font-size:13px}
+.gg-tbl td.n{max-width:152px}
+.gg-tbl .who{gap:6px;min-width:0}
+.gg-tbl .who-meta{min-width:0;overflow:hidden}
+.gg-tbl .who-meta>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gg-tbl .who-sub{font-size:11px}
+.gg-tbl .av{width:26px!important;height:26px!important}
+.gg-tbl .av.ini{font-size:10px!important}
 .cdash{position:relative;overflow:hidden;border-radius:18px;padding:14px;margin-bottom:10px;border:1px solid color-mix(in srgb,var(--c1) 42%,var(--line));background:radial-gradient(110% 80% at 8% 0%,color-mix(in srgb,var(--c1) 20%,transparent),transparent 65%),radial-gradient(110% 80% at 96% 100%,color-mix(in srgb,var(--c2) 16%,transparent),transparent 65%),var(--card);box-shadow:var(--shadow)}
 .cdash:before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,var(--c1),var(--c2))}
 .cdash-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
@@ -750,15 +759,16 @@ async function saveBatch(col,entries){
 /* stats: always recalculated from saved matches, so editing a match never double-counts */
 function playerStats(){
   const out={};
-  for(const c of clubs())for(const p of c.players||[])out[c.id+'|'+p.id]={club:c.id,id:p.id,name:p.name,gk:p.gk,gone:p.gone,photo:playerPhoto(c.id,p),apps:0,goals:0,assists:0,saves:0,cs:0,yellow:0,red:0,rs:0,rn:0};
+  for(const c of clubs())for(const p of c.players||[])out[c.id+'|'+p.id]={club:c.id,id:p.id,name:p.name,gk:p.gk,gone:p.gone,photo:playerPhoto(c.id,p),apps:0,goals:0,assists:0,saves:0,ga:0,cs:0,yellow:0,red:0,rs:0,rn:0};
   for(const m of matches()){
     if(!m.played)continue;
     for(const [side,other] of [['home','away'],['away','home']]){
+      const opp=Number(m.score?.[other])||0;
       for(const [pid,l] of Object.entries(m.lines?.[side]||{})){
         const s=out[m[side]+'|'+pid];if(!s)continue;
         s.apps++;s.goals+=l.g||0;s.assists+=l.a||0;s.saves+=l.s||0;s.yellow+=l.y||0;s.red+=l.rc||0;
         if(l.r!=null){s.rs+=l.r;s.rn++}
-        if(s.gk&&m.score[other]===0)s.cs++;
+        if(s.gk){s.ga+=opp;if(opp===0)s.cs++}
       }
     }
   }
@@ -1739,7 +1749,7 @@ table(){
 stats(){
   const all=playerStats().filter(s=>S.club==='all'||s.club===S.club);
   const who=s=>`<td class="n"><div class="who">${avatarEl(s.club,s,32)}<div class="who-meta"><div>${esc(s.name)}</div><div class="who-sub">${logoEl(s.club,14)}<span>${esc(cname(s.club))}</span></div></div></div></td>`;
-  const grid=(rows,cols,empty)=>rows.length?`<table><tr><th>#</th><th class="n">Player</th>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr>${rows.map((s,i)=>`<tr><td>${i+1}</td>${who(s)}${cols.map(c=>`<td>${c[1](s)}</td>`).join('')}</tr>`).join('')}</table>`:`<div class="mut">${empty}</div>`;
+  const grid=(rows,cols,empty,cls='')=>rows.length?`<table${cls?` class="${cls}"`:''}><tr><th>#</th><th class="n">Player</th>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr>${rows.map((s,i)=>`<tr><td>${i+1}</td>${who(s)}${cols.map(c=>`<td>${c[1](s)}</td>`).join('')}</tr>`).join('')}</table>`:`<div class="mut">${empty}</div>`;
   const rt=s=>s.rating==null?'–':s.rating.toFixed(2);
   const board=(title,key,n,label)=>`<h2>${title}</h2><div class="card scroll">${grid(all.filter(s=>s[key]>0).sort((a,b)=>b[key]-a[key]||a.apps-b.apps||a.name.localeCompare(b.name)).slice(0,n),[[label,s=>`<b>${s[key]}</b>`]],'Nothing recorded yet.')}</div>`;
   const gks=all.filter(s=>s.gk&&s.apps).sort((a,b)=>b.saves-a.saves||(b.rating??0)-(a.rating??0));
@@ -1747,10 +1757,10 @@ stats(){
   return `<h2>Stats dashboard</h2><select id="fc" style="width:100%" aria-label="Club filter"><option value="all">All clubs</option>${opts(S.club)}</select>
   ${S.club!=='all'&&D.clubs[S.club]?`<div class="card row" style="margin-top:8px">${logoEl(S.club,32)}<b>${esc(cname(S.club))}</b></div>`:''}
   ${board('⚽ Top 10 goal scorers','goals',10,'Goals')}${board('🅰️ Top 5 assisters','assists',5,'Assists')}
-  <h2>⭐ Top 15 player ratings</h2><div class="card scroll">${grid(rest,[['M',s=>s.apps],['G',s=>s.goals],['A',s=>s.assists],['Rtg',rt]],'No ratings yet.')}</div>
-  <h2>🧤 Goalkeeper saves</h2><div class="card scroll">${grid(gks,[['M',s=>s.apps],['Saves',s=>`<b>${s.saves}</b>`],['CS',s=>s.cs],['Rtg',rt]],'No keeper stats yet.')}</div>
+  <h2>⭐ Ballon d'Or</h2><div class="card scroll">${grid(rest,[['M',s=>s.apps],['G',s=>s.goals],['A',s=>s.assists],['Rtg',rt]],'No ratings yet.')}</div>
+  <h2>🧤 Golden Glove</h2><div class="card scroll">${grid(gks,[['M',s=>s.apps],['Saves',s=>`<b>${s.saves}</b>`],['GA',s=>s.ga],['CS',s=>s.cs],['Rtg',rt]],'No keeper stats yet.','gg-tbl')}</div>
   ${board('🟥 Red cards','red',5,'Red')}${board('🟨 Yellow cards','yellow',5,'Yellow')}
-  <div class="mut">M = matches, CS = clean sheets. Each club's players and photos are tracked separately.</div><p><button data-a="csv">Download all stats (CSV)</button></p>`;
+  <div class="mut">M = matches, GA = goals conceded, CS = clean sheets. Each club's players and photos are tracked separately.</div><p><button data-a="csv">Download all stats (CSV)</button></p>`;
 },
 settings(){
   const role=!user?'Not signed in':isAdmin?'Admin':myClub?'Manager · '+cname(myClub):'Viewer';
@@ -1798,7 +1808,7 @@ club(){
   const c=D.clubs[cid],ecid=esc(cid),canEdit=canEditClub(cid);
   const ps=(c.players||[]).filter(p=>!p.gone);
   const stMap=Object.fromEntries(playerStats().filter(s=>s.club===cid).map(s=>[s.id,s]));
-  const row=p=>stMap[p.id]||{apps:0,goals:0,assists:0,saves:0,cs:0,yellow:0,red:0,rating:null};
+  const row=p=>stMap[p.id]||{apps:0,goals:0,assists:0,saves:0,ga:0,cs:0,yellow:0,red:0,rating:null};
   const gks=ps.filter(p=>p.gk).map(p=>({p,s:row(p)})).sort((a,b)=>b.s.saves-a.s.saves||(b.s.rating??-1)-(a.s.rating??-1)||a.p.name.localeCompare(b.p.name));
   const out=ps.filter(p=>!p.gk).map(p=>({p,s:row(p)})).sort((a,b)=>(b.s.goals+b.s.assists)-(a.s.goals+a.s.assists)||b.s.goals-a.s.goals||b.s.apps-a.s.apps||a.p.name.localeCompare(b.p.name));
   const tb=table().find(r=>r.id===cid);
@@ -1808,9 +1818,9 @@ club(){
   if(myClub===cid&&!myCanEdit)h+=`<div class="infobox">Editing is currently locked by the admin. You can view your club's stats and post news in Media.</div>`;
   h+=clubDashHtml(cid,c);
   h+=`<h2>Matches</h2><div class="card">${clubMatchesHtml(cid)}</div>`;
-  h+=`<h2>🧤 Goalkeepers (${gks.length})</h2><div class="card scroll">${gks.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>Saves</th><th>CS</th><th>Rating</th></tr>${gks.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.saves}</b></td><td>${s.cs}</td><td><b>${s.rating==null?'–':s.rating.toFixed(2)}</b></td></tr>`).join('')}</table>`:'<div class="mut">No goalkeepers in squad yet.</div>'}</div>
+  h+=`<h2>🧤 Goalkeepers (${gks.length})</h2><div class="card scroll">${gks.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>Saves</th><th>GA</th><th>CS</th><th>Rating</th></tr>${gks.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.saves}</b></td><td>${s.ga}</td><td>${s.cs}</td><td><b>${s.rating==null?'–':s.rating.toFixed(2)}</b></td></tr>`).join('')}</table>`:'<div class="mut">No goalkeepers in squad yet.</div>'}</div>
   <h2>⚽ Outfield Players (${out.length})</h2><div class="card scroll">${out.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>G</th><th>A</th><th>YC</th><th>RC</th></tr>${out.map(({p,s})=>`<tr><td class="n"><div class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></div></td><td>${s.apps}</td><td><b>${s.goals}</b></td><td>${s.assists}</td><td>${s.yellow}</td><td>${s.red}</td></tr>`).join('')}</table>`:'<div class="mut">No outfield players in squad yet.</div>'}</div>
-  <div class="mut">M = matches, CS = clean sheets, G = goals, A = assists, YC = yellow cards, RC = red cards.</div>`;
+  <div class="mut">M = matches, GA = goals conceded, CS = clean sheets, G = goals, A = assists, YC = yellow cards, RC = red cards.</div>`;
   if(canEdit){
     const [cc1,cc2]=getClubColors(cid);
     h+=`<h2>Manage player list</h2>
@@ -1972,7 +1982,7 @@ faq(){
   let h=`<button data-a="settings">← Back to Settings</button><h2>FAQ &amp; Help</h2>
   <div class="card">
     <details class="faq-item"><summary>How do qualification zones on the Points Table work?</summary><p>1st and 2nd (green) qualify directly for the Semi-Finals. 3rd to 6th (blue) enter the Playoff Round. 7th to 9th (red) are eliminated.</p></details>
-    <details class="faq-item"><summary>Where do I see each club's players and stats?</summary><p>Open <b>Settings → Clubs</b> and tap any club. Goalkeepers show matches, saves, clean sheets and rating; outfield players show matches, goals, assists, yellow and red cards.</p></details>
+    <details class="faq-item"><summary>Where do I see each club's players and stats?</summary><p>Open <b>Settings → Clubs</b> and tap any club. Goalkeepers show matches, saves, goals conceded, clean sheets and rating; outfield players show matches, goals, assists, yellow and red cards.</p></details>
     <details class="faq-item"><summary>Who can edit a club's player list or publish in Media?</summary><p>Admins can always edit squads and articles. Club managers can edit their own club's player list when the admin allows access, and can publish news in <b>Media</b> only for their own club or a Press Conference Controversy.</p></details>
     <details class="faq-item"><summary>Where are club logos and player photos uploaded?</summary><p>Admins can open <b>Settings → Logos/Pics</b>. Every club's crests and player photos are stored separately so matching names across different clubs never overwrite each other.</p></details>
     <details class="faq-item"><summary>How do I switch between Light, Dark, and System themes?</summary><p>Open <b>Settings → Web Theme</b> and choose Light, Dark, or System. System automatically follows your phone or computer theme.</p></details>
@@ -2465,7 +2475,7 @@ const actions={
   async clear(_,b){if(!armed(b))return false;const m=D.matches[draft.id];if(await save('matches',draft.id,{round:m.round,home:m.home,away:m.away,played:false}))actions.tab('fixtures')},
   async csv(){
     const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
-    const data=[['Club','Player','Position','Matches','Goals','Assists','Yellow','Red','Saves','Clean sheets','Avg rating'],...playerStats().map(s=>[cname(s.club),s.name,s.gk?'GK':'Outfield',s.apps,s.goals,s.assists,s.yellow,s.red,s.saves,s.cs,s.rating?.toFixed(2)])].map(r=>r.map(q).join(',')).join('\n');
+    const data=[['Club','Player','Position','Matches','Goals','Assists','Yellow','Red','Saves','GA','Clean sheets','Avg rating'],...playerStats().map(s=>[cname(s.club),s.name,s.gk?'GK':'Outfield',s.apps,s.goals,s.assists,s.yellow,s.red,s.saves,s.gk?s.ga:'',s.cs,s.rating?.toFixed(2)])].map(r=>r.map(q).join(',')).join('\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download='tournament-stats.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
 };
