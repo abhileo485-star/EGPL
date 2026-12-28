@@ -885,8 +885,8 @@ function clubDashHtml(cid,c){
   const passSub=st.passAll>0?`${st.passOk} / ${st.passAll}`:'No pass data';
   const posSub=st.posN?`${st.posN} match${st.posN===1?'':'es'} avg`:'No pos. data';
   const xgPct=st.xgPerGame==null?null:Math.max(4,Math.min(100,(st.xgPerGame/Math.max(st.xgPerGame,st.xgN?st.gfWithShots/st.xgN:0,3))*100));
-  const xgSub=st.xgPerGame!=null?`${st.xgPerGame.toFixed(2)} / game`:'No shot data';
-  const deltaTxt=st.xgDelta!=null?`${st.xgDelta>=0?'+':''}${st.xgDelta.toFixed(2)} vs xG`:'';
+  const xgSub=st.xgPerGame!=null?'per game':'No shot data';
+  const deltaTxt=st.xgDelta!=null&&st.xgTotal!=null?`${st.xgDelta>=0?'+':''}${st.xgDelta.toFixed(2)} vs total xG (${st.xgTotal.toFixed(2)})`:'';
   const missingTeamStats=st.played>0&&st.tsMatches<st.played;
   return `<div class="cdash" style="--c1:${c1};--c2:${c2}">
     <div class="cdash-hdr">
@@ -900,14 +900,14 @@ function clubDashHtml(cid,c){
     <div class="cgrid">
       <div class="gauge">${ringSvg({pct:st.passPct,c1,c2,center:st.passPct!=null?Math.round(st.passPct)+'%':'–',id:safeId+'p'})}<div class="gauge-lbl">Pass Acc.</div><div class="gauge-sub">${esc(passSub)}</div></div>
       <div class="gauge">${ringSvg({pct:st.avgPos,c1:c2,c2:c1,center:st.avgPos!=null?Math.round(st.avgPos)+'%':'–',id:safeId+'o'})}<div class="gauge-lbl">Possession</div><div class="gauge-sub">${esc(posSub)}</div></div>
-      <div class="gauge">${ringSvg({pct:xgPct,c1,c2,center:st.xgTotal!=null?st.xgTotal.toFixed(2):'–',id:safeId+'x'})}<div class="gauge-lbl">xG</div><div class="gauge-sub">${esc(xgSub)}</div></div>
+      <div class="gauge">${ringSvg({pct:xgPct,c1,c2,center:st.xgPerGame!=null?st.xgPerGame.toFixed(2):'–',id:safeId+'x'})}<div class="gauge-lbl">xG</div><div class="gauge-sub">${esc(xgSub)}</div></div>
     </div>
     <div class="stat-strip">
       <div class="kpi"><b>${st.passAll>0?`${st.passOk} / ${st.passAll}`:'–'}</b><span>Passes Completed</span></div>
       <div class="kpi"><b>${st.shotN?`${st.shots} (${st.sot})`:'–'}</b><span>Shots (On Target)</span></div>
     </div>
     <div class="mut" style="margin-top:8px;font-size:11px">
-      ${deltaTxt?`<b style="color:var(--ink)">${esc(deltaTxt)}</b> · `:''}xG estimated from shots on target (0.28) &amp; off-target (0.08)${st.xgN?` (${st.xgN} tracked game${st.xgN===1?'':'s'})`:''}.
+      ${deltaTxt?`<b style="color:var(--ink)">${esc(deltaTxt)}</b> · `:''}xG estimated from shots on target (0.28) &amp; off-target (0.08)${st.xgN?` · ${st.xgN} tracked game${st.xgN===1?'':'s'}`:''}.
       ${isAdmin&&missingTeamStats?'<br>Tip: open <b>Edit result &amp; stats</b> to auto-read possession, passes &amp; shots from each match screenshot.':''}
     </div>
   </div>`;
