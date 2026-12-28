@@ -774,6 +774,13 @@ function playerStats(){
   }
   return Object.values(out).map(s=>({...s,rating:s.rn?s.rs/s.rn:null})).filter(s=>s.apps||!s.gone);
 }
+/* Golden Glove score: rewards higher share of team matches, clean sheets, low GA, saves/game & rating */
+function gkScore(s,teamPlayed){
+  const m=s.apps||0;if(!m)return -Infinity;
+  const tm=Math.max(teamPlayed||0,m,1);
+  const share=m/tm,csR=s.cs/(m+2),gaPg=(s.ga+3)/(m+2),svPg=Math.min(s.saves/(m+1),4.5),r=s.rating??5;
+  return share*16+s.cs*7+csR*16-gaPg*18-s.ga*0.8+svPg*2.5+(r-5)*6;
+}
 function playedSort(a,b){
   const pa=a.playedAt||0,pb=b.playedAt||0;
   if(pa&&pb&&pa!==pb)return pa-pb;
@@ -1752,15 +1759,16 @@ stats(){
   const grid=(rows,cols,empty,cls='')=>rows.length?`<table${cls?` class="${cls}"`:''}><tr><th>#</th><th class="n">Player</th>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr>${rows.map((s,i)=>`<tr><td>${i+1}</td>${who(s)}${cols.map(c=>`<td>${c[1](s)}</td>`).join('')}</tr>`).join('')}</table>`:`<div class="mut">${empty}</div>`;
   const rt=s=>s.rating==null?'–':s.rating.toFixed(2);
   const board=(title,key,n,label)=>`<h2>${title}</h2><div class="card scroll">${grid(all.filter(s=>s[key]>0).sort((a,b)=>b[key]-a[key]||a.apps-b.apps||a.name.localeCompare(b.name)).slice(0,n),[[label,s=>`<b>${s[key]}</b>`]],'Nothing recorded yet.')}</div>`;
-  const gks=all.filter(s=>s.gk&&s.apps).sort((a,b)=>b.cs-a.cs||a.ga-b.ga||b.saves-a.saves||(b.rating??-1)-(a.rating??-1)||a.name.localeCompare(b.name));
+  const clubP=Object.fromEntries(table().map(r=>[r.id,r.p]));
+  const gks=all.filter(s=>s.gk&&s.apps).sort((a,b)=>gkScore(b,clubP[b.club])-gkScore(a,clubP[a.club])||b.cs-a.cs||a.ga-b.ga||b.saves-a.saves||(b.rating??-1)-(a.rating??-1)||a.name.localeCompare(b.name));
   const rest=all.filter(s=>s.rating!=null).sort((a,b)=>b.rating-a.rating||b.rn-a.rn||(b.goals+b.assists)-(a.goals+a.assists)||a.name.localeCompare(b.name)).slice(0,15);
   return `<h2>Stats dashboard</h2><select id="fc" style="width:100%" aria-label="Club filter"><option value="all">All clubs</option>${opts(S.club)}</select>
   ${S.club!=='all'&&D.clubs[S.club]?`<div class="card row" style="margin-top:8px">${logoEl(S.club,32)}<b>${esc(cname(S.club))}</b></div>`:''}
   ${board('⚽ Top 10 goal scorers','goals',10,'Goals')}${board('🅰️ Top 5 assisters','assists',5,'Assists')}
   <h2>⭐ Ballon d'Or</h2><div class="card scroll">${grid(rest,[['M',s=>s.apps],['G',s=>s.goals],['A',s=>s.assists],['Rtg',rt]],'No ratings yet.')}</div>
-  <h2>🧤 Golden Glove</h2><div class="card scroll">${grid(gks,[['M',s=>s.apps],['Saves',s=>`<b>${s.saves}</b>`],['GA',s=>s.ga],['CS',s=>s.cs],['Rtg',rt]],'No keeper stats yet.','gg-tbl')}</div>
+  <h2>🧤 Golden Glove</h2><div class="card scroll">${grid(gks,[['M',s=>`${s.apps}/${Math.max(clubP[s.club]||0,s.apps)}`],['Saves',s=>`<b>${s.saves}</b>`],['GA',s=>s.ga],['CS',s=>s.cs],['Rtg',rt]],'No keeper stats yet.','gg-tbl')}</div>
   ${board('🟥 Red cards','red',5,'Red')}${board('🟨 Yellow cards','yellow',5,'Yellow')}
-  <div class="mut">M = matches, GA = goals conceded, CS = clean sheets. Golden Glove ranks by CS, fewest GA, saves, then rating. Each club's players and photos are tracked separately.</div><p><button data-a="csv">Download all stats (CSV)</button></p>`;
+  <div class="mut">M = matches (GK/team played in Golden Glove), GA = goals conceded, CS = clean sheets. Golden Glove balances match share, CS, low GA, saves, and rating. Each club's players and photos are tracked separately.</div><p><button data-a="csv">Download all stats (CSV)</button></p>`;
 },
 settings(){
   const role=!user?'Not signed in':isAdmin?'Admin':myClub?'Manager · '+cname(myClub):'Viewer';
