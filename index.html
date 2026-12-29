@@ -425,7 +425,7 @@ const ADMINS=["vasuthoppil91@gmail.com","abhileo485@gmail.com"]; // same two as 
 /* ======================================== */
 let user=null,isAdmin=false,myClub='',myCanEdit=true,myEmail='',authObj=null,managers={},tid='',tours={},stops=[],newsErr=false,fbErr=false;
 const root=()=>'tournaments/'+tid+'/';
-const D={clubs:{},matches:{},news:{},feedback:{}};
+const D={clubs:{},media:{},matches:{},news:{},feedback:{}};
 let db=null,ready=false,draft=null;
 function readTheme(){try{const v=localStorage.getItem('egpl-theme');return v==='light'||v==='dark'||v==='system'?v:'dark'}catch{return 'dark'}}
 let S={tab:'home',pclub:'',pgk:false,club:'all',kind:'goals',mclub:'',ep:null,fxPlan:null,mpName:'',mpPreview:'',mpFileKey:'',vmid:'',vclub:'',newsFilter:'all',aid:'',nedit:null,nDraftImg:'',nDraftMeta:'',fbReply:'',theme:readTheme()};
@@ -439,12 +439,41 @@ const initials=s=>String(s||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).
 const clubs=()=>Object.entries(D.clubs).map(([id,c])=>({id,...c})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
 const matches=()=>Object.entries(D.matches).map(([id,m])=>({id,...m})).sort((a,b)=>(a.round-b.round)||a.id.localeCompare(b.id));
 const cname=id=>D.clubs[id]?.name||'Unknown club';
-const clubLogo=id=>safeImg(D.clubs[id]?.logo);
-const bankEntry=(cid,name)=>{const b=D.clubs[cid]?.photoBank?.[norm(name)];if(!b)return null;const url=safeImg(typeof b==='string'?b:b.url);return url?{name:typeof b==='string'?name:(b.name||name),url}:null};
-const photoSource=(cid,p)=>{if(!p)return {url:'',src:''};const direct=safeImg(p.photo);if(direct)return {url:direct,src:'direct'};const b=bankEntry(cid,p.name);if(b)return {url:b.url,src:'bank'};return {url:'',src:''}};
+const clubShards=cid=>Object.entries(D.media||{}).filter(([,m])=>m&&m._media&&m.club===cid).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
+const shardLogo=cid=>{for(const [,m] of clubShards(cid)){const u=safeImg(m.logo);if(u)return u}return ''};
+const shardPhoto=(cid,pid)=>{for(const [,m] of clubShards(cid)){const u=safeImg(m.photos?.[pid]);if(u)return u}return ''};
+const bankEntryByKey=(cid,k)=>{
+  const b=D.clubs[cid]?.photoBank?.[k];
+  if(b){const url=safeImg(typeof b==='string'?b:b.url);if(url)return {name:typeof b==='string'?k:(b.name||k),url}}
+  for(const [,m] of clubShards(cid)){
+    const sb=m.bank?.[k];
+    if(sb){const url=safeImg(typeof sb==='string'?sb:sb.url);if(url)return {name:typeof sb==='string'?k:(sb.name||k),url}}
+  }
+  return null;
+};
+const clubBankEntries=cid=>{
+  const map={};
+  for(const [k,v] of Object.entries(D.clubs[cid]?.photoBank||{})){
+    const url=safeImg(typeof v==='string'?v:v?.url);
+    if(url)map[k]={name:typeof v==='string'?k:(v.name||k),url};
+  }
+  for(const [,m] of clubShards(cid)){
+    for(const [k,v] of Object.entries(m.bank||{})){
+      const url=safeImg(typeof v==='string'?v:v?.url);
+      if(url&&!map[k])map[k]={name:typeof v==='string'?k:(v.name||k),url};
+    }
+  }
+  return Object.entries(map);
+};
+const clubLogo=id=>safeImg(D.clubs[id]?.logo)||shardLogo(id);
+const bankEntry=(cid,name)=>bankEntryByKey(cid,norm(name));
+const photoSource=(cid,p)=>{if(!p)return {url:'',src:''};const direct=safeImg(p.photo)||shardPhoto(cid,p.id);if(direct)return {url:direct,src:'direct'};const b=bankEntry(cid,p.name);if(b)return {url:b.url,src:'bank'};return {url:'',src:''}};
 const playerPhoto=(cid,p)=>photoSource(cid,p).url;
 const docBytes=obj=>new TextEncoder().encode(JSON.stringify(obj)).length;
-const CLUB_BYTE_LIMIT=921600;
+const CLUB_BYTE_LIMIT=860160; // 840 KB safe ceiling per Firestore doc (hard limit 1 MiB)
+const CLUB_TOTAL_LIMIT=10*1024*1024; // 10 MB total per club across auto-managed photo shards
+const clubStorageBytes=cid=>docBytes(D.clubs[cid]||{})+clubShards(cid).reduce((n,[,m])=>n+docBytes(m),0);
+const fmtBytes=b=>b>=1048576?(b/1048576).toFixed(b>=10485760?1:2)+' MB':(b/1024).toFixed(1)+' KB';
 const logoEl=(cid,sz=22)=>{const u=clubLogo(cid),n=cname(cid);return u?`<img class="logo" src="${u}" alt="${esc(n)}" width="${sz}" height="${sz}" style="width:${sz}px;height:${sz}px">`:`<span class="logo ini" aria-hidden="true" style="width:${sz}px;height:${sz}px;font-size:${Math.max(8,Math.round(sz*.42))}px">${esc(initials(n))}</span>`};
 const avatarEl=(cid,p,sz=32)=>{const u=typeof p==='string'?safeImg(p):playerPhoto(cid,p),n=typeof p==='string'?'':(p?.name||'?');return u?`<img class="av" src="${u}" alt="${esc(n)}" width="${sz}" height="${sz}" style="width:${sz}px;height:${sz}px">`:`<span class="av ini" aria-hidden="true" style="width:${sz}px;height:${sz}px;font-size:${Math.max(9,Math.round(sz*.38))}px">${esc(initials(n))}</span>`};
 const teamTag=(cid,sz=20,flip=false,link=false)=>{
@@ -645,32 +674,157 @@ async function compressImage(file,{size=512,crop=true,allowAlpha=false,quality=0
   const mime=canWebp()?'image/webp':(allowAlpha?'image/png':'image/jpeg');
   return cv.toDataURL(mime,quality);
 }
-async function saveClubFromRender(clubId,renderFn,kind,applyFn){
-  const base=JSON.parse(JSON.stringify(D.clubs[clubId]));
-  const presets=kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS;
-  let chosen=null;
-  for(const preset of presets){
-    const url=renderFn(preset.size,preset.quality);
-    const next=JSON.parse(JSON.stringify(base));
-    applyFn(next,url);
-    if(docBytes(next)<=CLUB_BYTE_LIMIT){chosen=next;break}
+function stripAssetFromMain(doc,r){
+  let changed=false;
+  if(r.type==='logo'){if('logo' in doc){delete doc.logo;changed=true}}
+  else if(r.type==='player'){
+    const p=(doc.players||[]).find(x=>x.id===r.pid);
+    if(p&&'photo' in p){delete p.photo;changed=true}
+    if(r.bankKey&&doc.photoBank&&r.bankKey in doc.photoBank){
+      delete doc.photoBank[r.bankKey];
+      if(!Object.keys(doc.photoBank).length)delete doc.photoBank;
+      changed=true;
+    }
+  }else if(r.type==='bank'){
+    if(doc.photoBank&&r.key in doc.photoBank){
+      delete doc.photoBank[r.key];
+      if(!Object.keys(doc.photoBank).length)delete doc.photoBank;
+      changed=true;
+    }
   }
-  if(!chosen){note('This club\u2019s photo storage is full (900 KB limit). Remove unused photos first.');return false}
-  return save('clubs',clubId,chosen);
+  return changed;
 }
-async function saveClubImage(clubId,file,kind,applyFn){
-  const base=JSON.parse(JSON.stringify(D.clubs[clubId]));
-  const presets=kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS;
-  let chosen=null;
-  for(const preset of presets){
-    const url=await compressImage(file,preset);
-    const next=JSON.parse(JSON.stringify(base));
-    applyFn(next,url);
-    if(docBytes(next)<=CLUB_BYTE_LIMIT){chosen=next;break}
+function stripAssetFromShard(doc,r){
+  let changed=false;
+  if(r.type==='logo'){if('logo' in doc){delete doc.logo;changed=true}}
+  else if(r.type==='player'){
+    if(doc.photos&&r.pid in doc.photos){
+      delete doc.photos[r.pid];
+      if(!Object.keys(doc.photos).length)delete doc.photos;
+      changed=true;
+    }
+    if(r.bankKey&&doc.bank&&r.bankKey in doc.bank){
+      delete doc.bank[r.bankKey];
+      if(!Object.keys(doc.bank).length)delete doc.bank;
+      changed=true;
+    }
+  }else if(r.type==='bank'){
+    if(doc.bank&&r.key in doc.bank){
+      delete doc.bank[r.key];
+      if(!Object.keys(doc.bank).length)delete doc.bank;
+      changed=true;
+    }
   }
-  if(!chosen){note('This club\u2019s photo storage is full (900 KB limit). Remove unused photos first.');return false}
-  return save('clubs',clubId,chosen);
+  const empty=!doc.logo&&!Object.keys(doc.photos||{}).length&&!Object.keys(doc.bank||{}).length;
+  return {changed,empty};
 }
+function setAssetInMain(doc,r,url){
+  if(r.type==='logo')doc.logo=url;
+  else if(r.type==='player'){
+    const p=(doc.players||[]).find(x=>x.id===r.pid);
+    if(p)p.photo=url;
+  }else if(r.type==='bank'){
+    doc.photoBank=doc.photoBank||{};
+    doc.photoBank[r.key]={name:r.name,url};
+  }
+}
+function setAssetInShard(doc,r,url){
+  if(r.type==='logo')doc.logo=url;
+  else if(r.type==='player'){
+    doc.photos=doc.photos||{};
+    doc.photos[r.pid]=url;
+  }else if(r.type==='bank'){
+    doc.bank=doc.bank||{};
+    doc.bank[r.key]={name:r.name,url};
+  }
+}
+async function cleanAssetFromShards(clubId,r,skipId=''){
+  for(const [sid,data] of clubShards(clubId)){
+    if(sid===skipId)continue;
+    const copy=JSON.parse(JSON.stringify(data));
+    const res=stripAssetFromShard(copy,r);
+    if(res.changed)await save('clubs',sid,res.empty?null:copy);
+  }
+}
+async function removeClubAsset(clubId,target){
+  const main=D.clubs[clubId];if(!main)return false;
+  const r={...target};
+  if(r.type==='player'){
+    const p=(main.players||[]).find(x=>x.id===r.pid);
+    r.bankKey=p?norm(p.name):'';
+  }
+  const nextMain=JSON.parse(JSON.stringify(main));
+  const changed=stripAssetFromMain(nextMain,r);
+  if(changed&&!await save('clubs',clubId,nextMain))return false;
+  await cleanAssetFromShards(clubId,r);
+  return true;
+}
+async function saveClubAsset(clubId,target,presets,makeUrl){
+  const main=D.clubs[clubId];if(!main)return false;
+  let r;
+  if(target.type==='byName'){
+    const nm=String(target.name||'').trim(),k=norm(nm);
+    if(!nm||!k)return false;
+    const hit=(main.players||[]).find(p=>!p.gone&&norm(p.name)===k);
+    r=hit?{type:'player',pid:hit.id,bankKey:k,name:hit.name}:{type:'bank',key:k,name:nm};
+  }else if(target.type==='player'){
+    const p=(main.players||[]).find(x=>x.id===target.pid);
+    if(!p)return false;
+    r={type:'player',pid:p.id,bankKey:norm(p.name),name:p.name};
+  }else if(target.type==='bank'){
+    const existing=bankEntryByKey(clubId,target.key);
+    const nm=target.name||existing?.name||target.key;
+    r={type:'bank',key:target.key,name:nm};
+  }else r={type:'logo'};
+  const cleanMain=JSON.parse(JSON.stringify(main));
+  const mainChanged=stripAssetFromMain(cleanMain,r);
+  const cleanedShards=clubShards(clubId).map(([sid,data])=>{
+    const copy=JSON.parse(JSON.stringify(data));
+    const st=stripAssetFromShard(copy,r);
+    return {sid,copy,hadAsset:st.changed,empty:st.empty};
+  });
+  const shardBytesClean=cleanedShards.reduce((n,s)=>n+(s.empty?0:docBytes(s.copy)),0);
+  const mainBytesClean=docBytes(cleanMain);
+  for(const preset of presets){
+    const url=await makeUrl(preset);
+    // 1. Prefer keeping everything in the main club doc while it fits safely
+    const nextMain=JSON.parse(JSON.stringify(cleanMain));
+    setAssetInMain(nextMain,r,url);
+    const nmBytes=docBytes(nextMain);
+    if(nmBytes<=CLUB_BYTE_LIMIT&&(nmBytes+shardBytesClean)<=CLUB_TOTAL_LIMIT){
+      if(!await save('clubs',clubId,nextMain))return false;
+      await cleanAssetFromShards(clubId,r);
+      return {matched:r.type==='player',name:r.name||'',sharded:false};
+    }
+    // 2. Main doc is full — automatically store in a photo shard doc (no rule change needed)
+    const solo={_media:true,club:clubId};setAssetInShard(solo,r,url);
+    const soloBytes=docBytes(solo);
+    if(soloBytes>CLUB_BYTE_LIMIT)continue;
+    let picked=null;
+    const ordered=[...cleanedShards].sort((a,b)=>(b.hadAsset?1:0)-(a.hadAsset?1:0));
+    for(const s of ordered){
+      const cand=JSON.parse(JSON.stringify(s.copy));
+      setAssetInShard(cand,r,url);
+      const cBytes=docBytes(cand);
+      const total=mainBytesClean+shardBytesClean-(s.empty?0:docBytes(s.copy))+cBytes;
+      if(cBytes<=CLUB_BYTE_LIMIT&&total<=CLUB_TOTAL_LIMIT){picked={sid:s.sid,doc:cand};break}
+    }
+    if(!picked){
+      if((mainBytesClean+shardBytesClean+soloBytes)>CLUB_TOTAL_LIMIT)continue;
+      const usedIds=new Set([...Object.keys(D.media||{}),...Object.keys(D.clubs||{})]);
+      let idx=1;while(usedIds.has(`${clubId}__m${idx}`))idx++;
+      picked={sid:`${clubId}__m${idx}`,doc:solo};
+    }
+    if(!await save('clubs',picked.sid,picked.doc))return false;
+    await cleanAssetFromShards(clubId,r,picked.sid);
+    if(mainChanged)await save('clubs',clubId,cleanMain);
+    return {matched:r.type==='player',name:r.name||'',sharded:true};
+  }
+  note('This club\u2019s photo storage is full (10 MB limit). Remove unused photos first.');
+  return false;
+}
+const saveClubFromRender=(clubId,renderFn,kind,target)=>saveClubAsset(clubId,target,kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS,p=>renderFn(p.size,p.quality));
+const saveClubImage=(clubId,file,kind,target)=>saveClubAsset(clubId,target,kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS,p=>compressImage(file,p));
 
 /* ===== Interactive Crop Modal ===== */
 let _crop=null,_cropDrag=null;
@@ -840,7 +994,10 @@ async function save(col,id,data){
   try{
     const r=db.doc(root()+col+'/'+id);data?await r.set(data):await r.delete();
     if(t!==tid)return false;
-    if(data)D[col][id]=data;else delete D[col][id];
+    if(col==='clubs'&&((data&&data._media)||(id in D.media))){
+      if(data&&data._media){D.media[id]=data;delete D.clubs[id]}
+      else delete D.media[id];
+    }else if(data)D[col][id]=data;else delete D[col][id];
     return true;
   }catch(e){
     const msg=e?.code==='invalid-argument'
@@ -2099,9 +2256,9 @@ logos(){
   if(!cs.length)return `<button data-a="settings">← Back to Settings</button><h2>Logos/Pics</h2><div class="card"><p>Add a club first.</p><button class="pri" data-a="tab" data-v="clubs">Add clubs</button></div>`;
   if(!cs.some(c=>c.id===S.mclub))S.mclub=cs[0].id;
   const cid=S.mclub,ecid=esc(cid),c=D.clubs[cid],ps=(c.players||[]).filter(p=>!p.gone);
-  const logo=clubLogo(cid),usedKB=(docBytes(c)/1024).toFixed(1),limitKB=Math.round(CLUB_BYTE_LIMIT/1024);
+  const logo=clubLogo(cid),usedTxt=fmtBytes(clubStorageBytes(cid)),limitTxt=fmtBytes(CLUB_TOTAL_LIMIT);
   const activeNorms=new Set(ps.map(p=>norm(p.name)));
-  const pendingBank=Object.entries(c.photoBank||{}).filter(([k,v])=>!activeNorms.has(k)&&safeImg(typeof v==='string'?v:v?.url));
+  const pendingBank=clubBankEntries(cid).filter(([k])=>!activeNorms.has(k));
   return `<button data-a="settings">← Back to Settings</button><h2>Logos/Pics</h2>
   <div class="infobox">Photos and logos are stored <b>separately per club</b>. Uploading Mbappé for Barcelona will never assign that photo to Mbappé in Dortmund.</div>
   <div class="chips">${cs.map(x=>`<button data-a="mclub" data-v="${esc(x.id)}" aria-pressed="${x.id===cid}">${logoEl(x.id,18)}${esc(x.name)}</button>`).join('')}</div>
@@ -2133,7 +2290,7 @@ logos(){
     </div>
   </form>
   <div class="card">
-    <div class="row"><b class="grow">${esc(c.name)} squad (${ps.length})</b><span class="mut">${usedKB} / ${limitKB} KB</span></div>
+    <div class="row"><b class="grow">${esc(c.name)} squad (${ps.length})</b><span class="mut">${usedTxt} / ${limitTxt}</span></div>
     ${ps.map(p=>{
       const psr=photoSource(cid,p);
       return `<div class="media-item">
@@ -2420,7 +2577,7 @@ const actions={
   croplogo(id){
     const src=clubLogo(id);if(!src)return false;
     openCropper({src,kind:'logo',onSave:async renderFn=>{
-      const ok=await saveClubFromRender(id,renderFn,'logo',(next,url)=>{next.logo=url});
+      const ok=await saveClubFromRender(id,renderFn,'logo',{type:'logo'});
       if(ok)note(cname(id)+' logo cropped');
       return ok;
     }});
@@ -2430,25 +2587,17 @@ const actions={
     const pid=b.dataset.p,p=(D.clubs[id]?.players||[]).find(x=>x.id===pid);
     const src=playerPhoto(id,p);if(!src)return false;
     openCropper({src,kind:'photo',onSave:async renderFn=>{
-      const ok=await saveClubFromRender(id,renderFn,'photo',(next,url)=>{
-        const hp=(next.players||[]).find(x=>x.id===pid);
-        if(hp){hp.photo=url;if(next.photoBank)delete next.photoBank[norm(hp.name)]}
-      });
+      const ok=await saveClubFromRender(id,renderFn,'photo',{type:'player',pid});
       if(ok)note('Player photo cropped');
       return ok;
     }});
     return false;
   },
   cropbank(id,b){
-    const key=b.dataset.k,v=D.clubs[id]?.photoBank?.[key];
-    const src=safeImg(typeof v==='string'?v:v?.url);if(!src)return false;
+    const key=b.dataset.k,entry=bankEntryByKey(id,key);
+    const src=entry?.url||'';if(!src)return false;
     openCropper({src,kind:'photo',onSave:async renderFn=>{
-      const ok=await saveClubFromRender(id,renderFn,'photo',(next,url)=>{
-        if(next.photoBank?.[key]){
-          const nm=typeof next.photoBank[key]==='string'?key:(next.photoBank[key].name||key);
-          next.photoBank[key]={name:nm,url};
-        }
-      });
+      const ok=await saveClubFromRender(id,renderFn,'photo',{type:'bank',key,name:entry.name});
       if(ok)note('Saved photo cropped');
       return ok;
     }});
@@ -2647,20 +2796,20 @@ const actions={
     try{await db.doc(p).delete();delete D.feedback[id];note('Message deleted')}
     catch{note('Could not delete message');return false}
   },
-  async delc(id,b){if(matches().some(m=>m.home===id||m.away===id))return note('Delete this club\u2019s matches first');if(!armed(b))return false;await save('clubs',id,null)},
-  async dellogo(id,b){if(!armed(b))return false;const next=JSON.parse(JSON.stringify(D.clubs[id]));delete next.logo;if(await save('clubs',id,next))note('Club logo removed')},
+  async delc(id,b){
+    if(matches().some(m=>m.home===id||m.away===id))return note('Delete this club\u2019s matches first');
+    if(!armed(b))return false;
+    for(const [sid] of clubShards(id))await save('clubs',sid,null);
+    await save('clubs',id,null);
+  },
+  async dellogo(id,b){if(!armed(b))return false;if(await removeClubAsset(id,{type:'logo'}))note('Club logo removed')},
   async delphoto(id,b){
     if(!armed(b))return false;
-    const pid=b.dataset.p,next=JSON.parse(JSON.stringify(D.clubs[id]));
-    const p=(next.players||[]).find(x=>x.id===pid);
-    if(p){delete p.photo;if(next.photoBank)delete next.photoBank[norm(p.name)]}
-    if(await save('clubs',id,next))note('Player photo removed');
+    if(await removeClubAsset(id,{type:'player',pid:b.dataset.p}))note('Player photo removed');
   },
   async delbank(id,b){
     if(!armed(b))return false;
-    const key=b.dataset.k,next=JSON.parse(JSON.stringify(D.clubs[id]));
-    if(next.photoBank)delete next.photoBank[key];
-    if(await save('clubs',id,next))note('Saved photo removed');
+    if(await removeClubAsset(id,{type:'bank',key:b.dataset.k}))note('Saved photo removed');
   },
   async gen(v,b){
     b.disabled=true;
@@ -2754,13 +2903,8 @@ function bump(side,pid,k,d){
 }
 async function assignPhotoByName(clubId,rawName,file){
   const name=rawName.trim(),k=norm(name);if(!name||!k)return false;
-  let matched=false;
-  const ok=await saveClubImage(clubId,file,'photo',(next,url)=>{
-    const hit=(next.players||[]).find(p=>!p.gone&&norm(p.name)===k);
-    if(hit){hit.photo=url;if(next.photoBank)delete next.photoBank[k];matched=true}
-    else{next.photoBank=next.photoBank||{};next.photoBank[k]={name,url};matched=false}
-  });
-  return ok?{matched,name}:false;
+  const res=await saveClubImage(clubId,file,'photo',{type:'byName',name});
+  return res?{matched:res.matched,name}:false;
 }
 document.addEventListener('change',async e=>{
   const t=e.target;
@@ -2773,7 +2917,7 @@ document.addEventListener('change',async e=>{
   if(t.id==='mlogo'&&isAdmin&&t.files[0]&&S.mclub){
     const file=t.files[0],cid=S.mclub;t.value='';
     openCropper({file,kind:'logo',onSave:async renderFn=>{
-      const ok=await saveClubFromRender(cid,renderFn,'logo',(next,url)=>{next.logo=url});
+      const ok=await saveClubFromRender(cid,renderFn,'logo',{type:'logo'});
       if(ok)note(cname(cid)+' logo updated');
       return ok;
     }});
@@ -2808,23 +2952,16 @@ document.addEventListener('change',async e=>{
   if(t.dataset.mp&&isAdmin&&t.files[0]&&S.mclub){
     const file=t.files[0],pid=t.dataset.mp,cid=S.mclub;t.value='';
     openCropper({file,kind:'photo',onSave:async renderFn=>{
-      const ok=await saveClubFromRender(cid,renderFn,'photo',(next,url)=>{
-        const p=(next.players||[]).find(x=>x.id===pid);
-        if(p){p.photo=url;if(next.photoBank)delete next.photoBank[norm(p.name)]}
-      });
+      const ok=await saveClubFromRender(cid,renderFn,'photo',{type:'player',pid});
       if(ok)note('Player photo updated');
       return ok;
     }});
   }
   if(t.dataset.mb&&isAdmin&&t.files[0]&&S.mclub){
     const file=t.files[0],key=t.dataset.mb,cid=S.mclub;t.value='';
+    const entry=bankEntryByKey(cid,key);
     openCropper({file,kind:'photo',onSave:async renderFn=>{
-      const ok=await saveClubFromRender(cid,renderFn,'photo',(next,url)=>{
-        if(next.photoBank&&next.photoBank[key]){
-          const nm=typeof next.photoBank[key]==='string'?key:(next.photoBank[key].name||key);
-          next.photoBank[key]={name:nm,url};
-        }
-      });
+      const ok=await saveClubFromRender(cid,renderFn,'photo',{type:'bank',key,name:entry?.name||key});
       if(ok)note('Saved photo updated');
       return ok;
     }});
@@ -2890,17 +3027,24 @@ async function renamePlayer(cid,pid,rawName){
   const oldName=list[idx].name,oldK=norm(oldName);
   const next={...c,players:list};
   if(next.photoBank)next.photoBank=JSON.parse(JSON.stringify(next.photoBank));
-  /* Preserve bank-matched photo when fixing a typo */
-  if(!safeImg(list[idx].photo)&&next.photoBank?.[oldK]){
-    const b=next.photoBank[oldK],url=safeImg(typeof b==='string'?b:b.url);
-    if(url){
-      list[idx].photo=url;
+  /* Preserve bank-matched photo when fixing a typo (including sharded photoBank) */
+  let movedBankUrl='';
+  if(!safeImg(list[idx].photo)&&!shardPhoto(cid,pid)){
+    const b=bankEntryByKey(cid,oldK);
+    if(b?.url){
       const otherUsesOld=list.some(p=>!p.gone&&p.id!==pid&&norm(p.name)===oldK);
-      if(!otherUsesOld&&oldK!==k)delete next.photoBank[oldK];
+      const cand={...next,players:list.map((p,i)=>i===idx?{...p,photo:b.url}:p)};
+      if(docBytes(cand)<=CLUB_BYTE_LIMIT){
+        list[idx].photo=b.url;
+        if(!otherUsesOld&&oldK!==k&&next.photoBank)delete next.photoBank[oldK];
+      }else if(isAdmin){
+        movedBankUrl=b.url;
+      }
     }
   }
   list[idx].name=name;
   if(!await save('clubs',cid,next))return false;
+  if(movedBankUrl)await saveClubAsset(cid,{type:'player',pid},[{size:512,quality:0.88}],()=>movedBankUrl);
   S.ep=null;note('Updated to '+name);return true;
 }
 document.addEventListener('submit',async e=>{
@@ -2929,18 +3073,12 @@ document.addEventListener('submit',async e=>{
     if(!pendingPhotoRender&&!pendingPhotoFile)return note('Choose a photo first');
     const cid=S.mclub;
     try{
-      let matched=false;
-      const apply=(next,url)=>{
-        const hit=(next.players||[]).find(p=>!p.gone&&norm(p.name)===k);
-        if(hit){hit.photo=url;if(next.photoBank)delete next.photoBank[k];matched=true}
-        else{next.photoBank=next.photoBank||{};next.photoBank[k]={name,url};matched=false}
-      };
-      const ok=pendingPhotoRender
-        ?await saveClubFromRender(cid,pendingPhotoRender,'photo',apply)
-        :await saveClubImage(cid,pendingPhotoFile,'photo',apply);
-      if(ok){
+      const res=pendingPhotoRender
+        ?await saveClubFromRender(cid,pendingPhotoRender,'photo',{type:'byName',name})
+        :await saveClubImage(cid,pendingPhotoFile,'photo',{type:'byName',name});
+      if(res){
         resetPendingPhoto();
-        note(matched?`Photo assigned to ${name} (${cname(cid)})`:`Photo saved for ${name} in ${cname(cid)} — auto-assigns when added`);
+        note(res.matched?`Photo assigned to ${name} (${cname(cid)})`:`Photo saved for ${name} in ${cname(cid)} — auto-assigns when added`);
         render();
       }
     }catch(err){note(err.message||'Could not save photo')}
@@ -3159,7 +3297,7 @@ function openT(id){
   stops.forEach(f=>f());stops=[];
   closeCropper();closeClubPop(true);closePlayerPop(true);
   revokeAllOcr();
-  tid=id;D.clubs={};D.matches={};D.news={};D.feedback={};newsErr=false;fbErr=false;
+  tid=id;D.clubs={};D.media={};D.matches={};D.news={};D.feedback={};newsErr=false;fbErr=false;
   managers={};myClub='';myCanEdit=false;draft=null;
   S={...S,tab:id?'home':(['settings','faq'].includes(S.tab)?S.tab:'dash'),pclub:'',mclub:'',club:'all',manage:false,sel:[],ed:'',ren:'',ep:null,fxPlan:null,vmid:'',vclub:'',newsFilter:'all',aid:'',nedit:null,nDraftImg:'',nDraftMeta:'',fbReply:''};
   resetPendingPhoto();
@@ -3177,7 +3315,15 @@ function openT(id){
   const got={},email=user?.emailVerified?user.email.toLowerCase():'';
   myEmail=email;
   for(const col of ['clubs','matches'])stops.push(db.collection(root()+col).onSnapshot(q=>{
-    D[col]=Object.fromEntries(q.docs.map(d=>[d.id,d.data()]));
+    if(col==='clubs'){
+      const clubsMap={},mediaMap={};
+      for(const d of q.docs){
+        const data=d.data();
+        if(data&&data._media&&data.club)mediaMap[d.id]=data;
+        else clubsMap[d.id]=data;
+      }
+      D.clubs=clubsMap;D.media=mediaMap;
+    }else D[col]=Object.fromEntries(q.docs.map(d=>[d.id,d.data()]));
     got[col]=1;
     if(!ready&&got.clubs&&got.matches){ready=true;status();render()}else if(ready)remoteRender();
   },lost));
