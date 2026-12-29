@@ -248,6 +248,9 @@ th{font-size:12px;color:var(--mut)}td.n,th.n{text-align:left}
 .ocr-row input{text-align:center}
 .ocr-hint{grid-column:2/4;font-size:11px;color:var(--mut);margin-top:-2px;overflow-wrap:anywhere}
 .ocr-prog{font-size:13px;color:var(--acc-ink);margin-top:6px;font-weight:600}
+.ocr-row.is-suspect{background:var(--warn-bg);border:1px solid var(--warn-bdr);border-radius:8px;padding:6px;margin:4px -4px}
+.ocr-row.is-suspect input[type=number]{border-color:var(--warn-bdr);color:var(--warn-ink);font-weight:700}
+.ocr-flag{display:inline-block;margin-left:4px;font-size:11px;font-weight:700;color:var(--warn-ink)}
 .news-card{display:block;width:100%;text-align:left;font-weight:400;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0;overflow:hidden;margin-bottom:12px;box-shadow:var(--shadow)}
 .news-card:hover{border-color:var(--acc-ink)}
 .news-cover{width:100%;height:auto;max-height:540px;object-fit:contain;display:block;background:var(--surface-2)}
@@ -1979,6 +1982,10 @@ function revokeOcrSide(side){
   if(o?.thumb){try{URL.revokeObjectURL(o.thumb)}catch{}}
 }
 function revokeAllOcr(){revokeOcrSide('home');revokeOcrSide('away')}
+const isUnusualRating=val=>{if(val===''||val==null)return false;const v=num(val);return v!=null&&(v>=9.0||v<4.0)};
+const ocrSuspectRows=rows=>(rows||[]).filter(r=>r.checked&&r.pid&&isUnusualRating(r.rating));
+const ocrWarnSig=rows=>ocrSuspectRows(rows).map(r=>`${r.pid}:${num(r.rating)}`).join('|');
+const ocrWarnText=n=>`⚠️ ${n} rating${n===1?'':'s'} look${n===1?'s':''} unusual (≥ 9.0 or < 4.0) — double-check against the screenshot before applying.`;
 async function analyzeRatingImage(side,file){
   if(!draft||!file)return;
   const m=D.matches[draft.id];if(!m)return;
@@ -2159,6 +2166,8 @@ match(){
     const label=side==='home'?'Home':'Away';
     const pOpts=sel=>`<option value="">Pick player…</option>`+live.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}${p.gk?' (GK)':''}</option>`).join('');
     const checkedCount=o?.rows?.filter(r=>r.checked&&r.pid&&r.rating!==''&&num(r.rating)!=null).length||0;
+    const warnCount=ocrSuspectRows(o?.rows).length;
+    const warnArmed=warnCount>0&&o?.warnArmedSig===ocrWarnSig(o?.rows);
     return `<div class="ocr-box">
       <div class="row">
         ${logoEl(m[side],22)}
@@ -2172,13 +2181,17 @@ match(){
       ${o?.applied?`<div class="okbox">✓ Applied ${o.appliedCount||0} rating${o.appliedCount===1?'':'s'} for ${esc(cname(m[side]))}. Review below and tap <b>Save result</b>.</div>`:''}
       ${!o?.busy&&o?.rows?.length?`<div style="margin-top:8px">
         <div class="mut" style="margin-bottom:4px">${o.matchedCount||0} matched · ${o.rows.length-(o.matchedCount||0)} unmatched — check or edit before applying:</div>
-        ${o.rows.map((r,i)=>`<div class="ocr-row">
+        <div class="warn" id="ocr-warn-${side}"${warnCount?'':' hidden'}>${warnCount?ocrWarnText(warnCount):''}</div>
+        ${o.rows.map((r,i)=>{
+          const suspect=r.checked&&isUnusualRating(r.rating);
+          return `<div class="ocr-row${suspect?' is-suspect':''}" id="ocr-row-${side}-${i}">
           <input type="checkbox" data-ocr-chk="${side}" data-i="${i}" aria-label="Apply row ${i+1}"${r.checked?' checked':''}>
           <select data-ocr-pid="${side}" data-i="${i}" aria-label="Player for row ${i+1}">${pOpts(r.pid)}</select>
           <input type="number" min="0" max="10" step="0.1" inputmode="decimal" data-ocr-val="${side}" data-i="${i}" aria-label="Rating for row ${i+1}" value="${esc(r.rating)}">
-          <div class="ocr-hint">${r.matched?`Detected: “${esc(r.rawName)}”`:`Unmatched badge${r.rawName?` near “${esc(r.rawName)}”`:''} — pick player`}</div>
-        </div>`).join('')}
-        <div class="row" style="margin-top:8px"><button type="button" class="pri grow sm" id="ocr-apply-${side}" data-a="ocrapply" data-v="${side}"${checkedCount?'':' disabled'}>Apply ${checkedCount} rating${checkedCount===1?'':'s'}</button></div>
+          <div class="ocr-hint">${r.matched?`Detected: “${esc(r.rawName)}”`:`Unmatched badge${r.rawName?` near “${esc(r.rawName)}”`:''} — pick player`}<span class="ocr-flag" id="ocr-flag-${side}-${i}"${suspect?'':' hidden'}>⚠️ Check rating</span></div>
+        </div>`;
+        }).join('')}
+        <div class="row" style="margin-top:8px"><button type="button" class="pri grow sm" id="ocr-apply-${side}" data-a="ocrapply" data-v="${side}"${checkedCount?'':' disabled'}>${warnArmed?`Apply anyway (${checkedCount})`:`Apply ${checkedCount} rating${checkedCount===1?'':'s'}`}</button></div>
       </div>`:''}
     </div>`;
   };
@@ -2736,11 +2749,22 @@ const actions={
       const v=num(r.rating);
       if(v==null||v>10){note('Ratings must be between 0 and 10');return false}
     }
+    const suspect=ocrSuspectRows(o.rows);
+    if(suspect.length){
+      const sig=ocrWarnSig(o.rows);
+      if(o.warnArmedSig!==sig){
+        o.warnArmedSig=sig;
+        const vals=[...new Set(suspect.map(r=>num(r.rating).toFixed(1)))].join(', ');
+        note(`⚠️ Unusual rating (${vals}) — check the screenshot, or tap "Apply anyway" to keep it.`);
+        syncOcrApplyBtn(side);
+        return false;
+      }
+    }
     for(const r of picked){
       const v=Math.round(num(r.rating)*10)/10;
       (draft.lines[side][r.pid]??={}).r=v;
     }
-    o.rows=[];o.applied=true;o.appliedCount=picked.length;o.err='';
+    o.rows=[];o.applied=true;o.appliedCount=picked.length;o.err='';o.warnArmedSig='';
     note(`Applied ${picked.length} rating${picked.length===1?'':'s'} for ${cname(D.matches[draft.id][side])}. Review below and tap Save result.`);
   },
   mview(id){closeClubPop(true);closePlayerPop(true);S.vmid=id;S.tab='mview';scrollTo(0,0)},
@@ -3054,7 +3078,17 @@ document.addEventListener('change',async e=>{
 function syncOcrApplyBtn(side){
   const btn=$('ocr-apply-'+side),o=draft?.ocr?.[side];if(!btn||!o)return;
   const n=o.rows.filter(r=>r.checked&&r.pid&&r.rating!==''&&num(r.rating)!=null).length;
-  btn.disabled=!n;btn.textContent=`Apply ${n} rating${n===1?'':'s'}`;
+  const warnCount=ocrSuspectRows(o.rows).length;
+  const warnEl=$('ocr-warn-'+side);
+  if(warnEl){warnEl.hidden=!warnCount;if(warnCount)warnEl.textContent=ocrWarnText(warnCount)}
+  o.rows.forEach((r,i)=>{
+    const suspect=r.checked&&isUnusualRating(r.rating);
+    const rowEl=$(`ocr-row-${side}-${i}`),flagEl=$(`ocr-flag-${side}-${i}`);
+    if(rowEl)rowEl.classList.toggle('is-suspect',suspect);
+    if(flagEl)flagEl.hidden=!suspect;
+  });
+  const armed=warnCount>0&&o.warnArmedSig===ocrWarnSig(o.rows);
+  btn.disabled=!n;btn.textContent=armed?`Apply anyway (${n})`:`Apply ${n} rating${n===1?'':'s'}`;
 }
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');
