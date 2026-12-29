@@ -589,31 +589,65 @@ function findTrimBounds(img){
   if(area<0.02||area>=0.98)return {x:0,y:0,w:iw,h:ih,trimmed:false,hasAlpha};
   return {x:minX/sc,y:minY/sc,w:bw/sc,h:bh/sc,trimmed:true,hasAlpha};
 }
-async function compressImage(file,{size=128,crop=true,allowAlpha=false,quality=0.74}={}){
+function drawCrispImage(ctx,img,sx,sy,sw,sh,dw,dh){
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  // Multi-step halving avoids aliasing and keeps natural facial texture when shrinking large photos
+  if(sw>dw*2.2||sh>dh*2.2){
+    let tw=Math.max(dw,Math.round(sw/2)),th=Math.max(dh,Math.round(sh/2));
+    let tmp=document.createElement('canvas');tmp.width=tw;tmp.height=th;
+    let tc=tmp.getContext('2d');tc.imageSmoothingEnabled=true;tc.imageSmoothingQuality='high';
+    tc.drawImage(img,sx,sy,sw,sh,0,0,tw,th);
+    while(tw>dw*2.2||th>dh*2.2){
+      const nw=Math.max(dw,Math.round(tw/2)),nh=Math.max(dh,Math.round(th/2));
+      const tmp2=document.createElement('canvas');tmp2.width=nw;tmp2.height=nh;
+      const tc2=tmp2.getContext('2d');tc2.imageSmoothingEnabled=true;tc2.imageSmoothingQuality='high';
+      tc2.drawImage(tmp,0,0,tw,th,0,0,nw,nh);
+      tmp=tmp2;tw=nw;th=nh;
+    }
+    ctx.drawImage(tmp,0,0,tw,th,0,0,dw,dh);
+  }else ctx.drawImage(img,sx,sy,sw,sh,0,0,dw,dh);
+}
+const LOGO_PRESETS=[
+  {size:256,crop:false,allowAlpha:true,quality:0.9},
+  {size:192,crop:false,allowAlpha:true,quality:0.86},
+  {size:160,crop:false,allowAlpha:true,quality:0.84},
+  {size:128,crop:false,allowAlpha:true,quality:0.74},
+  {size:96,crop:false,allowAlpha:true,quality:0.64}
+];
+const PHOTO_PRESETS=[
+  {size:512,crop:true,allowAlpha:false,quality:0.88},
+  {size:448,crop:true,allowAlpha:false,quality:0.86},
+  {size:384,crop:true,allowAlpha:false,quality:0.85},
+  {size:320,crop:true,allowAlpha:false,quality:0.84},
+  {size:256,crop:true,allowAlpha:false,quality:0.82},
+  {size:192,crop:true,allowAlpha:false,quality:0.78},
+  {size:128,crop:true,allowAlpha:false,quality:0.76},
+  {size:96,crop:true,allowAlpha:false,quality:0.64},
+  {size:80,crop:true,allowAlpha:false,quality:0.54}
+];
+async function compressImage(file,{size=512,crop=true,allowAlpha=false,quality=0.88}={}){
   const img=await loadImageFile(file);
   const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
   if(!w||!h)throw new Error('Invalid image');
   const cv=document.createElement('canvas'),ctx=cv.getContext('2d');
   if(crop){
-    cv.width=size;cv.height=size;
-    const sc=Math.max(size/w,size/h),sw=size/sc,sh=size/sc;
-    const sx=(w-sw)/2,sy=Math.max(0,(h-sh)*0.2);
-    ctx.drawImage(img,sx,sy,sw,sh,0,0,size,size);
+    const sq=Math.min(w,h),dw=Math.min(size,Math.max(1,Math.round(sq)));
+    cv.width=dw;cv.height=dw;
+    const sx=(w-sq)/2,sy=Math.max(0,(h-sq)*0.2);
+    drawCrispImage(ctx,img,sx,sy,sq,sq,dw,dw);
   }else{
     const tr=findTrimBounds(img);
     const sc=Math.min(size/tr.w,size/tr.h,1),dw=Math.max(1,Math.round(tr.w*sc)),dh=Math.max(1,Math.round(tr.h*sc));
     cv.width=dw;cv.height=dh;
     ctx.clearRect(0,0,dw,dh);
-    ctx.drawImage(img,tr.x,tr.y,tr.w,tr.h,0,0,dw,dh);
+    drawCrispImage(ctx,img,tr.x,tr.y,tr.w,tr.h,dw,dh);
   }
   const mime=canWebp()?'image/webp':(allowAlpha?'image/png':'image/jpeg');
   return cv.toDataURL(mime,quality);
 }
 async function saveClubFromRender(clubId,renderFn,kind,applyFn){
   const base=JSON.parse(JSON.stringify(D.clubs[clubId]));
-  const presets=kind==='logo'
-    ?[{size:160,quality:0.84},{size:128,quality:0.74},{size:96,quality:0.64}]
-    :[{size:128,quality:0.78},{size:96,quality:0.66},{size:80,quality:0.54}];
+  const presets=kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS;
   let chosen=null;
   for(const preset of presets){
     const url=renderFn(preset.size,preset.quality);
@@ -626,9 +660,7 @@ async function saveClubFromRender(clubId,renderFn,kind,applyFn){
 }
 async function saveClubImage(clubId,file,kind,applyFn){
   const base=JSON.parse(JSON.stringify(D.clubs[clubId]));
-  const presets=kind==='logo'
-    ?[{size:160,crop:false,allowAlpha:true,quality:0.82},{size:128,crop:false,allowAlpha:true,quality:0.72},{size:96,crop:false,allowAlpha:true,quality:0.62}]
-    :[{size:128,crop:true,allowAlpha:false,quality:0.76},{size:96,crop:true,allowAlpha:false,quality:0.64},{size:80,crop:true,allowAlpha:false,quality:0.54}];
+  const presets=kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS;
   let chosen=null;
   for(const preset of presets){
     const url=await compressImage(file,preset);
@@ -716,16 +748,16 @@ function renderCropDataUrl(c,maxSide,quality){
   const sx=(c.iw/2)-((c.bw/2+c.panX)/sc);
   const sy=(c.ih/2)-((c.bh/2+c.panY)/sc);
   const sw=c.bw/sc,sh=c.bh/sc;
-  let dw=maxSide,dh=maxSide;
+  const target=Math.min(maxSide,Math.max(1,Math.round(c.kind==='logo'?Math.max(sw,sh):Math.min(sw,sh))));
+  let dw=target,dh=target;
   if(c.kind==='logo'){
     const asp=c.bw/c.bh;
-    if(asp>=1){dw=maxSide;dh=Math.max(1,Math.round(maxSide/asp))}
-    else{dh=maxSide;dw=Math.max(1,Math.round(maxSide*asp))}
+    if(asp>=1){dw=target;dh=Math.max(1,Math.round(target/asp))}
+    else{dh=target;dw=Math.max(1,Math.round(target*asp))}
   }
   const cv=document.createElement('canvas');cv.width=dw;cv.height=dh;
   const ctx=cv.getContext('2d');ctx.clearRect(0,0,dw,dh);
-  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-  ctx.drawImage(c.img,sx,sy,sw,sh,0,0,dw,dh);
+  drawCrispImage(ctx,c.img,sx,sy,sw,sh,dw,dh);
   const keepAlpha=c.kind==='logo'||c.trim.hasAlpha;
   const mime=canWebp()?'image/webp':(keepAlpha?'image/png':'image/jpeg');
   return cv.toDataURL(mime,quality);
@@ -883,17 +915,35 @@ function playerProfile(cid,pid){
     return {m,side,oppId:m[other],gf,ga,res,line:m.lines?.[side]?.[pid]||null};
   });
   const last5=entries.slice(-5);
-  let w=0,d=0,l=0,g5=0,a5=0;
+  let w=0,d=0,l=0,g5=0,a5=0,apps5=0,cs5=0,ga5gk=0,rs5=0,rn5=0;
   for(const e of last5){
     if(e.res==='W')w++;else if(e.res==='D')d++;else l++;
-    if(e.line){g5+=e.line.g||0;a5+=e.line.a||0}
+    if(e.line){
+      apps5++;g5+=e.line.g||0;a5+=e.line.a||0;
+      if(e.ga===0)cs5++;
+      ga5gk+=e.ga;
+      if(e.line.r!=null&&Number.isFinite(Number(e.line.r))){rs5+=Number(e.line.r);rn5++}
+    }
   }
-  const pts5=w*3+d,maxPts=last5.length*3;
-  const formMeta=!last5.length?{txt:'–',cls:''}
-    :pts5/maxPts>=0.66?{txt:'↗ Excellent',cls:'f-exc'}
-    :pts5/maxPts>=0.48?{txt:'→ Good',cls:'f-good'}
-    :pts5/maxPts>=0.30?{txt:'→ Mixed',cls:'f-mix'}
-    :{txt:'↘ Tough run',cls:'f-low'};
+  const pts5=w*3+d,maxPts=last5.length*3,teamPct=maxPts?pts5/maxPts:0;
+  let formMeta;
+  if(!last5.length)formMeta={txt:'–',cls:''};
+  else if(!apps5&&!(g5+a5))formMeta={txt:'– No recent apps',cls:''};
+  else if(p.gk){
+    const csNorm=cs5/apps5,gaNorm=Math.max(0,1-(ga5gk/apps5)/2.5),rAvg5=rn5?rs5/rn5:6,rNorm=Math.max(0,Math.min(1,(rAvg5-5)/3.5));
+    const fScore=(csNorm*0.4+gaNorm*0.4+rNorm*0.2)*70+teamPct*30;
+    formMeta=fScore>=72?{txt:'↗ Excellent',cls:'f-exc'}
+      :fScore>=52?{txt:'→ Good',cls:'f-good'}
+      :fScore>=34?{txt:'→ Mixed',cls:'f-mix'}
+      :{txt:'↘ Tough run',cls:'f-low'};
+  }else{
+    const gaPg=(g5+a5)/last5.length,gaNorm=Math.min(1,gaPg/1.2);
+    const fScore=gaNorm*70+teamPct*30;
+    formMeta=(fScore>=75&&gaPg>=1.0)?{txt:'↗ Excellent',cls:'f-exc'}
+      :(fScore>=52&&gaPg>=0.5)?{txt:'→ Good',cls:'f-good'}
+      :fScore>=32?{txt:'→ Mixed',cls:'f-mix'}
+      :{txt:'↘ Tough run',cls:'f-low'};
+  }
   return {club:c,player:p,st,last5,w,d,l,g5,a5,ga5:g5+a5,formMeta,history:[...entries].reverse()};
 }
 let playerPopTimer=null;
@@ -2076,7 +2126,7 @@ logos(){
       ${S.mpPreview?`<button type="button" class="sm" data-a="croppending">Crop</button>`:''}
       <button class="pri">Save photo</button>
     </div>
-    <div class="mut" style="margin-top:8px">Opens the cropper before saving so photos &amp; logos fit cleanly with no extra space. Auto-assigns to <b>${esc(c.name)}</b>.</div>
+    <div class="mut" style="margin-top:8px">Opens the cropper before saving so photos &amp; logos fit cleanly in HD (up to 512px). Auto-assigns to <b>${esc(c.name)}</b>. Re-upload older photos once to upgrade them to HD.</div>
     <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px" class="row">
       <div class="grow mut">Bulk upload: name files after players (e.g. <code>Mbappe.png</code>)</div>
       <label class="file-btn">Upload multiple<input type="file" id="mpbulk" accept="image/*" multiple></label>
@@ -2407,8 +2457,8 @@ const actions={
   croppending(){
     if(!pendingPhotoFile&&!S.mpPreview)return false;
     openCropper({file:pendingPhotoFile||undefined,src:pendingPhotoFile?undefined:S.mpPreview,kind:'photo',onSave:renderFn=>{
-      const snap=renderFn(128,0.78);
-      pendingPhotoRender=(maxSide,q)=>maxSide===128?snap:renderFn(maxSide,q);
+      const top=PHOTO_PRESETS[0],snap=renderFn(top.size,top.quality);
+      pendingPhotoRender=(maxSide,q)=>maxSide===top.size&&q===top.quality?snap:renderFn(maxSide,q);
       S.mpPreview=snap;
       return true;
     }});
@@ -2733,8 +2783,8 @@ document.addEventListener('change',async e=>{
     if(!file.type.startsWith('image/'))return note('Pick an image file');
     openCropper({file,kind:'photo',onSave:renderFn=>{
       pendingPhotoFile=file;
-      const snap=renderFn(128,0.78);
-      pendingPhotoRender=(maxSide,q)=>maxSide===128?snap:renderFn(maxSide,q);
+      const top=PHOTO_PRESETS[0],snap=renderFn(top.size,top.quality);
+      pendingPhotoRender=(maxSide,q)=>maxSide===top.size&&q===top.quality?snap:renderFn(maxSide,q);
       S.mpPreview=snap;
       if(!$('mpn')?.value.trim()){
         const guessed=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim().slice(0,40);
