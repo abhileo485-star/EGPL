@@ -697,6 +697,7 @@ const cname=id=>D.clubs[id]?.name||'Unknown club';
 const clubShards=cid=>Object.entries(D.media||{}).filter(([,m])=>m&&m._media&&m.club===cid).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
 const shardLogo=cid=>{for(const [,m] of clubShards(cid)){const u=safeImg(m.logo);if(u)return u}return ''};
 const shardPhoto=(cid,pid)=>{for(const [,m] of clubShards(cid)){const u=safeImg(m.photos?.[pid]);if(u)return u}return ''};
+const LINEUP_KEY='__egpl_lineup__';
 const bankEntryByKey=(cid,k)=>{
   const b=D.clubs[cid]?.photoBank?.[k];
   if(b){const url=safeImg(typeof b==='string'?b:b.url);if(url)return {name:typeof b==='string'?k:(b.name||k),url}}
@@ -709,11 +710,13 @@ const bankEntryByKey=(cid,k)=>{
 const clubBankEntries=cid=>{
   const map={};
   for(const [k,v] of Object.entries(D.clubs[cid]?.photoBank||{})){
+    if(k===LINEUP_KEY)continue;
     const url=safeImg(typeof v==='string'?v:v?.url);
     if(url)map[k]={name:typeof v==='string'?k:(v.name||k),url};
   }
   for(const [,m] of clubShards(cid)){
     for(const [k,v] of Object.entries(m.bank||{})){
+      if(k===LINEUP_KEY)continue;
       const url=safeImg(typeof v==='string'?v:v?.url);
       if(url&&!map[k])map[k]={name:typeof v==='string'?k:(v.name||k),url};
     }
@@ -721,7 +724,8 @@ const clubBankEntries=cid=>{
   return Object.entries(map);
 };
 const clubLogo=id=>safeImg(D.clubs[id]?.logo)||shardLogo(id);
-const bankEntry=(cid,name)=>bankEntryByKey(cid,norm(name));
+const clubLineupImg=id=>bankEntryByKey(id,LINEUP_KEY)?.url||'';
+const bankEntry=(cid,name)=>{const k=norm(name);return k===LINEUP_KEY?null:bankEntryByKey(cid,k)};
 const photoSource=(cid,p)=>{if(!p)return {url:'',src:''};const direct=safeImg(p.photo)||shardPhoto(cid,p.id);if(direct)return {url:direct,src:'direct'};const b=bankEntry(cid,p.name);if(b)return {url:b.url,src:'bank'};return {url:'',src:''}};
 const playerPhoto=(cid,p)=>photoSource(cid,p).url;
 const docBytes=obj=>new TextEncoder().encode(JSON.stringify(obj)).length;
@@ -909,6 +913,28 @@ const PHOTO_PRESETS=[
   {size:96,crop:true,allowAlpha:false,quality:0.64},
   {size:80,crop:true,allowAlpha:false,quality:0.54}
 ];
+const LINEUP_PRESETS=[
+  {size:1280,quality:0.86},
+  {size:1280,quality:0.74},
+  {size:1024,quality:0.72},
+  {size:840,quality:0.66},
+  {size:680,quality:0.6}
+];
+async function compressLineupImage(file,{size=1280,quality=0.86}={}){
+  const img=await loadImageFile(file);
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+  if(!w||!h)throw new Error('Invalid image');
+  const sc=Math.min(1,size/Math.max(w,h));
+  const dw=Math.max(1,Math.round(w*sc)),dh=Math.max(1,Math.round(h*sc));
+  const cv=document.createElement('canvas');cv.width=dw;cv.height=dh;
+  const ctx=cv.getContext('2d');
+  const mime=canWebp()?'image/webp':'image/jpeg';
+  if(mime==='image/jpeg'){ctx.fillStyle='#090b0f';ctx.fillRect(0,0,dw,dh)}
+  drawCrispImage(ctx,img,0,0,w,h,dw,dh);
+  let url=cv.toDataURL(mime,quality);
+  if(!safeImg(url))url=cv.toDataURL('image/jpeg',quality);
+  return url;
+}
 async function compressImage(file,{size=512,crop=true,allowAlpha=false,quality=0.88}={}){
   const img=await loadImageFile(file);
   const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
@@ -1051,7 +1077,8 @@ async function saveClubAsset(clubId,target,presets,makeUrl){
       await cleanAssetFromShards(clubId,r);
       return {matched:r.type==='player',name:r.name||'',sharded:false};
     }
-    // 2. Main doc is full — automatically store in a photo shard doc (no rule change needed)
+    // 2. Main doc is full — automatically store in a photo shard doc (no rule change needed for admins)
+    if(!isAdmin&&r.type==='bank'&&r.key===LINEUP_KEY)continue;
     const solo={_media:true,club:clubId};setAssetInShard(solo,r,url);
     const soloBytes=docBytes(solo);
     if(soloBytes>CLUB_BYTE_LIMIT)continue;
@@ -1075,7 +1102,9 @@ async function saveClubAsset(clubId,target,presets,makeUrl){
     if(mainChanged)await save('clubs',clubId,cleanMain);
     return {matched:r.type==='player',name:r.name||'',sharded:true};
   }
-  note('This club\u2019s photo storage is full (10 MB limit). Remove unused photos first.');
+  note(!isAdmin&&r.type==='bank'&&r.key===LINEUP_KEY
+    ?'This club\u2019s main storage is full. Ask an admin to upload this lineup screenshot.'
+    :'This club\u2019s photo storage is full (10 MB limit). Remove unused photos first.');
   return false;
 }
 const saveClubFromRender=(clubId,renderFn,kind,target)=>saveClubAsset(clubId,target,kind==='logo'?LOGO_PRESETS:PHOTO_PRESETS,p=>renderFn(p.size,p.quality));
@@ -1167,17 +1196,19 @@ function renderCropDataUrl(c,maxSide,quality){
   const cv=document.createElement('canvas');cv.width=dw;cv.height=dh;
   const ctx=cv.getContext('2d');ctx.clearRect(0,0,dw,dh);
   drawCrispImage(ctx,c.img,sx,sy,sw,sh,dw,dh);
-  const keepAlpha=c.kind==='logo'||c.trim.hasAlpha;
+  const keepAlpha=!c.noAlpha&&(c.kind==='logo'||c.trim.hasAlpha);
   const mime=canWebp()?'image/webp':(keepAlpha?'image/png':'image/jpeg');
   return cv.toDataURL(mime,quality);
 }
 function mountCropModal(){
   const c=_crop,el=$('crop-modal');if(!c||!el)return;
+  const heading=c.title||(c.kind==='logo'?'Crop club logo':'Crop player photo');
+  const subtitle=c.sub||(c.kind==='logo'?'Tightly frame the logo so no extra space appears around it.':'Drag and zoom to center the player inside the circle.');
   el.innerHTML=`<div class="crop-dlg">
-    <div class="row" style="margin-bottom:4px"><b class="grow" id="crop-title" style="font:700 20px var(--head);text-transform:uppercase">${c.kind==='logo'?'Crop club logo':'Crop player photo'}</b><button type="button" class="sm" data-a="cropcancel" aria-label="Close cropper">✕</button></div>
-    <div class="mut">${c.kind==='logo'?'Tightly frame the logo so no extra space appears around it.':'Drag and zoom to center the player inside the circle.'}</div>
+    <div class="row" style="margin-bottom:4px"><b class="grow" id="crop-title" style="font:700 20px var(--head);text-transform:uppercase">${esc(heading)}</b><button type="button" class="sm" data-a="cropcancel" aria-label="Close cropper">✕</button></div>
+    <div class="mut">${esc(subtitle)}</div>
     ${c.kind==='logo'?`<div class="crop-modes">
-      <button type="button" class="sm grow" data-a="cropmode" data-v="trim" aria-pressed="${c.mode==='trim'}">Tight crest</button>
+      <button type="button" class="sm grow" data-a="cropmode" data-v="trim" aria-pressed="${c.mode==='trim'}">${c.noAlpha?'Fit frame':'Tight crest'}</button>
       <button type="button" class="sm grow" data-a="cropmode" data-v="square" aria-pressed="${c.mode==='square'}">1:1 Square</button>
     </div>`:`<div class="crop-modes"><span class="badge wait">Circle · 1:1</span></div>`}
     <div class="crop-stage"><canvas id="crop-cv" width="280" height="280" aria-label="Image crop area"></canvas></div>
@@ -1221,7 +1252,7 @@ function closeCropper(){
   _crop=null;_cropDrag=null;
   const el=$('crop-modal');if(el){el.hidden=true;el.innerHTML=''}
 }
-async function openCropper({src,file,kind,onSave}){
+async function openCropper({src,file,kind,title,sub,noAlpha=false,onSave}){
   try{
     let srcUrl=src,isBlobUrl=false;
     if(file){
@@ -1231,9 +1262,9 @@ async function openCropper({src,file,kind,onSave}){
     const img=await loadImageSrc(srcUrl);
     const iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
     if(!iw||!ih)throw new Error('Invalid image');
-    const trim=findTrimBounds(img);
+    const trim=noAlpha?{x:0,y:0,w:iw,h:ih,trimmed:false,hasAlpha:false}:findTrimBounds(img);
     if(_crop)closeCropper();
-    _crop={kind,mode:kind==='logo'?'trim':'square',img,srcUrl,isBlobUrl,iw,ih,trim,bw:260,bh:260,zoom:1,panX:0,panY:0,onSave};
+    _crop={kind,mode:kind==='logo'?'trim':'square',title,sub,noAlpha,img,srcUrl,isBlobUrl,iw,ih,trim,bw:260,bh:260,zoom:1,panX:0,panY:0,onSave};
     if(kind==='logo')cropApplyTrim(_crop);
     else cropResetCenter(_crop);
     mountCropModal();
@@ -2654,6 +2685,29 @@ club(){
   <div class="club-hero" style="--c1:${cc1};--c2:${cc2}"><div class="row">${logoEl(cid,56)}<div class="grow" style="min-width:120px"><h1 class="club-hero-name">${esc(c.name)}</h1><div class="mut" style="margin-top:3px">${ps.length} player${ps.length===1?'':'s'}${rec?' · '+rec:''}</div><div class="row" style="margin-top:6px;gap:6px">${tb&&tb.p?`<span class="badge ok">Rank #${idx+1}</span>`:''}${myClub===cid?`<span class="badge ${myCanEdit?'ok':''}">${myCanEdit?'Manager · Editing enabled':'Manager · View only'}</span>`:''}</div></div></div></div>`;
   if(myClub===cid&&!myCanEdit)h+=`<div class="infobox">Editing is currently locked by the admin. You can view your club's stats and post news in Media.</div>`;
   h+=clubDashHtml(cid,c);
+  const lineupUrl=clubLineupImg(cid);
+  if(lineupUrl){
+    h+=`<h2>Base Lineup</h2><div class="card">
+      <img class="stats-shot" src="${lineupUrl}" alt="${esc(c.name)} base lineup" data-a="zoomlineup" data-v="${ecid}">
+      <div class="row" style="margin-top:10px;justify-content:space-between;gap:8px">
+        <span class="mut" style="font-size:12.5px">Tap image to view full size</span>
+        ${canEdit?`<div class="pl-acts"><button type="button" class="sm" data-a="croplineup" data-v="${ecid}">Crop</button><label class="file-btn">Change<input type="file" id="lineupfile" accept="image/*" data-cid="${ecid}"></label><button type="button" class="del sm" data-a="dellineup" data-v="${ecid}">Remove</button></div>`:''}
+      </div>
+      ${canEdit?`<div class="mut" id="lineup-status" style="margin-top:4px;font-size:12px"></div>`:''}
+    </div>`;
+  }else if(canEdit){
+    h+=`<h2>Base Lineup</h2><div class="card">
+      <div class="row" style="gap:12px">
+        <span class="set-ico">${ic('image',19)}</span>
+        <div class="grow" style="min-width:160px">
+          <b>Add base lineup screenshot</b>
+          <div class="mut" style="font-size:12.5px">Upload your formation screenshot from eFootball, eFootball Hub, or Lineup11 (HD up to 1280px).</div>
+        </div>
+        <label class="file-btn">Upload lineup<input type="file" id="lineupfile" accept="image/*" data-cid="${ecid}"></label>
+      </div>
+      <div class="mut" id="lineup-status" style="margin-top:6px;font-size:12px"></div>
+    </div>`;
+  }
   h+=`<h2>Matches</h2><div class="card">${clubMatchesHtml(cid)}</div>`;
   h+=`<h2>Goalkeepers (${gks.length})</h2><div class="card scroll">${gks.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>Saves</th><th>GA</th><th>CS</th><th>Rating</th></tr>${gks.map(({p,s})=>`<tr><td class="n">${playerLink(cid,p.id,`<span class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></span>`)}</td><td>${s.apps}</td><td><b>${s.saves}</b></td><td>${s.ga}</td><td>${s.cs}</td><td><b>${s.rating==null?'–':s.rating.toFixed(2)}</b></td></tr>`).join('')}</table>`:'<div class="mut">No goalkeepers in squad yet.</div>'}</div>
   <h2>Outfield Players (${out.length})</h2><div class="card scroll">${out.length?`<table class="ctable"><tr><th class="n">Player</th><th>M</th><th>G</th><th>A</th><th>YC</th><th>RC</th></tr>${out.map(({p,s})=>`<tr><td class="n">${playerLink(cid,p.id,`<span class="who">${avatarEl(cid,p,28)}<span style="overflow-wrap:anywhere">${esc(p.name)}</span></span>`)}</td><td>${s.apps}</td><td><b>${s.goals}</b></td><td>${s.assists}</td><td>${s.yellow}</td><td>${s.red}</td></tr>`).join('')}</table>`:'<div class="mut">No outfield players in squad yet.</div>'}</div>
@@ -3326,7 +3380,31 @@ const actions={
   zoommstats(){
     const src=S.tab==='match'?safeImg(draft?.statsImg):safeImg(D.matches[S.vmid]?.statsImg);
     if(!src)return false;
+    $('img-modal-pic').alt='Match stats screenshot';
     $('img-modal-pic').src=src;$('img-modal').hidden=false;return false;
+  },
+  zoomlineup(cid){
+    const src=clubLineupImg(cid);if(!src)return false;
+    $('img-modal-pic').alt=cname(cid)+' base lineup';
+    $('img-modal-pic').src=src;$('img-modal').hidden=false;return false;
+  },
+  croplineup(cid){
+    if(!canEditClub(cid))return false;
+    const src=clubLineupImg(cid);if(!src)return false;
+    openCropper({src,kind:'logo',noAlpha:true,title:'Crop base lineup',sub:'Drag and zoom to trim edges or frame your formation.',onSave:async renderFn=>{
+      const ok=await saveClubAsset(cid,{type:'bank',key:LINEUP_KEY,name:'Base Lineup'},LINEUP_PRESETS,p=>renderFn(p.size,p.quality));
+      if(ok)note(cname(cid)+' base lineup updated');
+      return ok;
+    }});
+    return false;
+  },
+  async dellineup(cid,b){
+    if(!canEditClub(cid))return false;
+    if(!armed(b))return false;
+    b.disabled=true;
+    const ok=await removeClubAsset(cid,{type:'bank',key:LINEUP_KEY});
+    if(ok)note(cname(cid)+' base lineup removed');
+    else b.disabled=false;
   },
   closeimg(){$('img-modal').hidden=true;$('img-modal-pic').removeAttribute('src');return false},
   async savem(_,b){
@@ -3714,6 +3792,20 @@ document.addEventListener('change',async e=>{
     }catch(err){
       if(meta)meta.textContent='Could not load image';
       note(err.message||'Could not process image');
+    }
+  }
+  if(t.id==='lineupfile'&&t.files[0]){
+    const file=t.files[0],cid=t.dataset.cid;t.value='';
+    if(!cid||!canEditClub(cid))return note('Only admins or allowed managers can update this lineup.');
+    if(!file.type.startsWith('image/'))return note('Pick an image screenshot');
+    const st=$('lineup-status');if(st)st.textContent='Uploading HD lineup screenshot…';
+    try{
+      const ok=await saveClubAsset(cid,{type:'bank',key:LINEUP_KEY,name:'Base Lineup'},LINEUP_PRESETS,p=>compressLineupImage(file,p));
+      if(ok){note(cname(cid)+' base lineup updated');render()}
+      else if(st)st.textContent='';
+    }catch(err){
+      if(st)st.textContent='Could not load image';
+      note(err?.message||'Could not process screenshot');
     }
   }
 });
